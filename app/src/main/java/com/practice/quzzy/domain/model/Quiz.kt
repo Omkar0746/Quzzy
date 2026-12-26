@@ -1,0 +1,14 @@
+package com.practice.quzzy.domain.model
+
+data class Quiz(
+    val id: String = "",
+    val title: String,
+    val description: String,
+    val category: String,
+    val durationMinutes: Int,
+    val createdBy: String,
+    val adminId: String = "",
+    val questionCount: Int = 0,
+    val isPublished: Boolean = false,
+    val createdAt: Long = 0L
+)

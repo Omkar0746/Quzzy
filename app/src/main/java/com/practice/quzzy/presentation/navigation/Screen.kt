@@ -1,0 +1,24 @@
+package com.practice.quzzy.presentation.navigation
+
+sealed class Screen(val route: String) {
+    data object Login : Screen("login")
+    data object Register : Screen("register")
+
+    // Admin routes
+    data object AdminDashboard : Screen("admin/dashboard")
+    data object QuizEditor : Screen("admin/quiz_editor/{quizId}") {
+        const val ARG_QUIZ_ID = "quizId"
+        fun createRoute(quizId: String = "new"): String = "admin/quiz_editor/$quizId"
+    }
+    data object ManageQuestions : Screen("admin/quiz/{quizId}/questions") {
+        const val ARG_QUIZ_ID = "quizId"
+        fun createRoute(quizId: String): String = "admin/quiz/$quizId/questions"
+    }
+
+    // User routes
+    data object UserHome : Screen("user/home")
+    data object QuizPlayer : Screen("user/quiz/{quizId}/play") {
+        const val ARG_QUIZ_ID = "quizId"
+        fun createRoute(quizId: String): String = "user/quiz/$quizId/play"
+    }
+}
