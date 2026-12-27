@@ -5,8 +5,10 @@ import androidx.lifecycle.viewModelScope
 import com.practice.quzzy.core.common.Resource
 import com.practice.quzzy.domain.model.Quiz
 import com.practice.quzzy.domain.model.QuizAttempt
+import com.practice.quzzy.domain.usecase.attempt.CheckQuizAttemptedUseCase
 import com.practice.quzzy.domain.usecase.attempt.ObserveUserAttemptsUseCase
-import com.practice.quzzy.domain.usecase.quiz.ObserveQuizzesUseCase
+import com.practice.quzzy.domain.usecase.quiz.ObserveQuizzesByAdminIdUseCase
+import com.practice.quzzy.domain.usecase.quiz.VerifyQuizCodeUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,52 +22,40 @@ enum class UserTab { QUIZZES, HISTORY, PROFILE }
 
 data class UserHomeUiState(
     val selectedTab: UserTab = UserTab.QUIZZES,
+    val adminIdInput: String = "",
+    val activeAdminId: String? = null,
     val quizzes: List<Quiz> = emptyList(),
     val attempts: List<QuizAttempt> = emptyList(),
+    val attemptedQuizIds: Set<String> = emptySet(),
     val isLoadingQuizzes: Boolean = false,
     val isLoadingAttempts: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val searchErrorMessage: String? = null,
+    // Quiz ID unlock dialog
+    val quizPendingUnlock: Quiz? = null,
+    val quizCodeInput: String = "",
+    val quizCodeError: String? = null,
+    val isCheckingAttempt: Boolean = false,
+    // One-time-only info popup
+    val alreadyAttemptedQuizTitle: String? = null,
+    // Navigation trigger once Quiz ID is verified
+    val unlockedQuizId: String? = null
 )
 
 @HiltViewModel
 class UserHomeViewModel @Inject constructor(
-    private val observeQuizzesUseCase: ObserveQuizzesUseCase,
-    private val observeUserAttemptsUseCase: ObserveUserAttemptsUseCase
+    private val observeQuizzesByAdminIdUseCase: ObserveQuizzesByAdminIdUseCase,
+    private val observeUserAttemptsUseCase: ObserveUserAttemptsUseCase,
+    private val checkQuizAttemptedUseCase: CheckQuizAttemptedUseCase,
+    private val verifyQuizCodeUseCase: VerifyQuizCodeUseCase
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(UserHomeUiState())
     val uiState: StateFlow<UserHomeUiState> = _uiState.asStateFlow()
 
+    private var quizzesJob: Job? = null
     private var attemptsJob: Job? = null
     private var observedUserId: String? = null
-
-    init {
-        observePublishedQuizzes()
-    }
-
-    private fun observePublishedQuizzes() {
-        viewModelScope.launch {
-            observeQuizzesUseCase(publishedOnly = true).collect { resource ->
-                when (resource) {
-                    is Resource.Loading -> _uiState.update {
-                        it.copy(isLoadingQuizzes = true, errorMessage = null)
-                    }
-
-                    is Resource.Success -> _uiState.update {
-                        it.copy(
-                            isLoadingQuizzes = false,
-                            quizzes = resource.data,
-                            errorMessage = null
-                        )
-                    }
-
-                    is Resource.Error -> _uiState.update {
-                        it.copy(isLoadingQuizzes = false, errorMessage = resource.message)
-                    }
-                }
-            }
-        }
-    }
 
     fun bindUser(userId: String) {
         if (userId.isBlank() || userId == observedUserId) return
@@ -79,7 +69,11 @@ class UserHomeViewModel @Inject constructor(
                     }
 
                     is Resource.Success -> _uiState.update {
-                        it.copy(isLoadingAttempts = false, attempts = resource.data)
+                        it.copy(
+                            isLoadingAttempts = false,
+                            attempts = resource.data,
+                            attemptedQuizIds = resource.data.map { attempt -> attempt.quizId }.toSet()
+                        )
                     }
 
                     is Resource.Error -> _uiState.update {
@@ -92,5 +86,156 @@ class UserHomeViewModel @Inject constructor(
 
     fun onTabSelected(tab: UserTab) {
         _uiState.update { it.copy(selectedTab = tab) }
+    }
+
+    fun onAdminIdInputChanged(value: String) {
+        _uiState.update { it.copy(adminIdInput = value.uppercase(), searchErrorMessage = null) }
+    }
+
+    fun searchQuizzesByAdminId() {
+        val normalized = _uiState.value.adminIdInput.trim().uppercase()
+        if (normalized.isBlank()) {
+            _uiState.update { it.copy(searchErrorMessage = "Please enter an Admin ID.") }
+            return
+        }
+
+        quizzesJob?.cancel()
+        _uiState.update {
+            it.copy(
+                activeAdminId = normalized,
+                adminIdInput = normalized,
+                isLoadingQuizzes = true,
+                searchErrorMessage = null,
+                quizzes = emptyList()
+            )
+        }
+
+        quizzesJob = viewModelScope.launch {
+            observeQuizzesByAdminIdUseCase(normalized).collect { resource ->
+                when (resource) {
+                    is Resource.Loading -> _uiState.update {
+                        it.copy(isLoadingQuizzes = true, searchErrorMessage = null)
+                    }
+
+                    is Resource.Success -> _uiState.update {
+                        it.copy(
+                            isLoadingQuizzes = false,
+                            quizzes = resource.data,
+                            searchErrorMessage = null
+                        )
+                    }
+
+                    is Resource.Error -> _uiState.update {
+                        it.copy(isLoadingQuizzes = false, searchErrorMessage = resource.message)
+                    }
+                }
+            }
+        }
+    }
+
+    fun clearAdminSearch() {
+        quizzesJob?.cancel()
+        _uiState.update {
+            it.copy(
+                adminIdInput = "",
+                activeAdminId = null,
+                quizzes = emptyList(),
+                isLoadingQuizzes = false,
+                searchErrorMessage = null
+            )
+        }
+    }
+
+    fun onQuizStartRequested(quiz: Quiz) {
+        val state = _uiState.value
+        if (quiz.id in state.attemptedQuizIds) {
+            _uiState.update { it.copy(alreadyAttemptedQuizTitle = quiz.title) }
+            return
+        }
+
+        val uid = observedUserId.orEmpty()
+        if (uid.isBlank()) {
+            openQuizCodeDialog(quiz)
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCheckingAttempt = true) }
+            when (val result = checkQuizAttemptedUseCase(uid, quiz.id)) {
+                is Resource.Success -> {
+                    if (result.data) {
+                        _uiState.update {
+                            it.copy(
+                                isCheckingAttempt = false,
+                                attemptedQuizIds = it.attemptedQuizIds + quiz.id,
+                                alreadyAttemptedQuizTitle = quiz.title
+                            )
+                        }
+                    } else {
+                        _uiState.update { it.copy(isCheckingAttempt = false) }
+                        openQuizCodeDialog(quiz)
+                    }
+                }
+
+                is Resource.Error -> {
+                    _uiState.update {
+                        it.copy(isCheckingAttempt = false, searchErrorMessage = result.message)
+                    }
+                }
+
+                Resource.Loading -> Unit
+            }
+        }
+    }
+
+    private fun openQuizCodeDialog(quiz: Quiz) {
+        _uiState.update {
+            it.copy(
+                quizPendingUnlock = quiz,
+                quizCodeInput = "",
+                quizCodeError = null
+            )
+        }
+    }
+
+    fun onQuizCodeInputChanged(value: String) {
+        _uiState.update { it.copy(quizCodeInput = value.uppercase(), quizCodeError = null) }
+    }
+
+    fun verifyAndStartQuiz() {
+        val state = _uiState.value
+        val quiz = state.quizPendingUnlock ?: return
+        when (val result = verifyQuizCodeUseCase(quiz, state.quizCodeInput)) {
+            is Resource.Success -> {
+                _uiState.update {
+                    it.copy(
+                        quizPendingUnlock = null,
+                        quizCodeInput = "",
+                        quizCodeError = null,
+                        unlockedQuizId = quiz.id
+                    )
+                }
+            }
+
+            is Resource.Error -> {
+                _uiState.update { it.copy(quizCodeError = result.message) }
+            }
+
+            Resource.Loading -> Unit
+        }
+    }
+
+    fun dismissQuizCodeDialog() {
+        _uiState.update {
+            it.copy(quizPendingUnlock = null, quizCodeInput = "", quizCodeError = null)
+        }
+    }
+
+    fun dismissAlreadyAttemptedDialog() {
+        _uiState.update { it.copy(alreadyAttemptedQuizTitle = null) }
+    }
+
+    fun consumeUnlockedQuiz() {
+        _uiState.update { it.copy(unlockedQuizId = null) }
     }
 }

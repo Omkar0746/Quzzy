@@ -18,6 +18,7 @@ import javax.inject.Inject
 
 data class QuizEditorUiState(
     val quizId: String? = null,
+    val quizCode: String = "",
     val title: String = "",
     val description: String = "",
     val category: String = "",
@@ -64,6 +65,7 @@ class QuizEditorViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
+                            quizCode = quiz.quizCode,
                             title = quiz.title,
                             description = quiz.description,
                             category = quiz.category,
@@ -114,6 +116,7 @@ class QuizEditorViewModel @Inject constructor(
 
         val quiz = Quiz(
             id = state.quizId.orEmpty(),
+            quizCode = state.quizCode,
             title = state.title.trim(),
             description = state.description.trim(),
             category = state.category.trim(),

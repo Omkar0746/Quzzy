@@ -3,12 +3,17 @@ package com.practice.quzzy.domain.usecase
 import com.practice.quzzy.core.common.Resource
 import com.practice.quzzy.domain.model.Question
 import com.practice.quzzy.domain.model.Quiz
+import com.practice.quzzy.domain.model.QuizAttempt
+import com.practice.quzzy.domain.repository.AttemptRepository
 import com.practice.quzzy.domain.repository.QuizRepository
+import com.practice.quzzy.domain.usecase.attempt.CheckQuizAttemptedUseCase
 import com.practice.quzzy.domain.usecase.quiz.AddQuestionUseCase
 import com.practice.quzzy.domain.usecase.quiz.CreateQuizUseCase
+import com.practice.quzzy.domain.usecase.quiz.VerifyQuizCodeUseCase
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,12 +23,23 @@ class QuizUseCasesTest {
         override fun observeQuizzes(publishedOnly: Boolean): Flow<Resource<List<Quiz>>> =
             flowOf(Resource.Success(emptyList()))
 
+        override fun observeQuizzesByAdminId(
+            adminId: String,
+            publishedOnly: Boolean
+        ): Flow<Resource<List<Quiz>>> = flowOf(Resource.Success(emptyList()))
+
+        override fun observeQuizzesByCreator(creatorUid: String): Flow<Resource<List<Quiz>>> =
+            flowOf(Resource.Success(emptyList()))
+
         override suspend fun getQuizById(quizId: String): Resource<Quiz> =
             Resource.Error("Not implemented")
 
         override suspend fun createQuiz(quiz: Quiz): Resource<String> = Resource.Success("q1")
 
         override suspend fun updateQuiz(quiz: Quiz): Resource<Unit> = Resource.Success(Unit)
+
+        override suspend fun ensureQuizCode(quizId: String): Resource<String> =
+            Resource.Success("QZ-TEST99")
 
         override suspend fun deleteQuiz(quizId: String): Resource<Unit> = Resource.Success(Unit)
 
@@ -35,6 +51,25 @@ class QuizUseCasesTest {
 
         override suspend fun deleteQuestion(quizId: String, questionId: String): Resource<Unit> =
             Resource.Success(Unit)
+    }
+
+    private class FakeAttemptRepository(
+        private val attemptedPairs: Set<Pair<String, String>> = emptySet()
+    ) : AttemptRepository {
+        override suspend fun submitAttempt(attempt: QuizAttempt): Resource<String> =
+            Resource.Success("${attempt.userId}_${attempt.quizId}")
+
+        override suspend fun hasUserAttemptedQuiz(userId: String, quizId: String): Resource<Boolean> =
+            Resource.Success((userId to quizId) in attemptedPairs)
+
+        override fun observeUserAttempts(userId: String): Flow<Resource<List<QuizAttempt>>> =
+            flowOf(Resource.Success(emptyList()))
+
+        override fun observeAttemptsByAdminId(adminId: String): Flow<Resource<List<QuizAttempt>>> =
+            flowOf(Resource.Success(emptyList()))
+
+        override fun observeAllAttempts(): Flow<Resource<List<QuizAttempt>>> =
+            flowOf(Resource.Success(emptyList()))
     }
 
     @Test
@@ -85,5 +120,48 @@ class QuizUseCasesTest {
             correctOptionIndex = 0
         )
         assertTrue(useCase("q1", question) is Resource.Success)
+    }
+
+    @Test
+    fun verifyQuizCodeUseCase_matchesCaseInsensitivelyAndTrimmed() {
+        val useCase = VerifyQuizCodeUseCase()
+        val quiz = Quiz(
+            id = "q1",
+            quizCode = "QZ-7K3M9P",
+            title = "Kotlin",
+            description = "",
+            category = "Android",
+            durationMinutes = 10,
+            createdBy = "admin1",
+            adminId = "ADM-12345678"
+        )
+        assertTrue(useCase(quiz, "  qz-7k3m9p ") is Resource.Success)
+    }
+
+    @Test
+    fun verifyQuizCodeUseCase_rejectsWrongCode() {
+        val useCase = VerifyQuizCodeUseCase()
+        val quiz = Quiz(
+            id = "q1",
+            quizCode = "QZ-7K3M9P",
+            title = "Kotlin",
+            description = "",
+            category = "Android",
+            durationMinutes = 10,
+            createdBy = "admin1",
+            adminId = "ADM-12345678"
+        )
+        assertTrue(useCase(quiz, "QZ-WRONG1") is Resource.Error)
+    }
+
+    @Test
+    fun checkQuizAttemptedUseCase_returnsTrueWhenAlreadySubmitted() = runBlocking {
+        val useCase = CheckQuizAttemptedUseCase(
+            FakeAttemptRepository(attemptedPairs = setOf("u1" to "q1"))
+        )
+        val attempted = useCase("u1", "q1")
+        val notAttempted = useCase("u1", "q2")
+        assertEquals(true, (attempted as Resource.Success).data)
+        assertEquals(false, (notAttempted as Resource.Success).data)
     }
 }

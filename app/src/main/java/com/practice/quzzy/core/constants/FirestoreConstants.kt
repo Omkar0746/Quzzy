@@ -19,6 +19,7 @@ object FirestoreConstants {
     const val FIELD_CREATED_AT = "createdAt"
 
     // Quiz fields
+    const val FIELD_QUIZ_CODE = "quizCode"
     const val FIELD_TITLE = "title"
     const val FIELD_DESCRIPTION = "description"
     const val FIELD_CATEGORY = "category"

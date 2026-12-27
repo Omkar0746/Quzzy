@@ -53,26 +53,49 @@ service cloud.firestore {
 
     // Quizzes & Questions:
     // - Regular users can only read published quizzes and their questions.
-    // - Admins have full read/write access.
+    // - Admins can create quizzes (with a unique quizCode) and edit/delete only their own quizzes.
     match /quizzes/{quizId} {
       allow read: if isAdmin() || (isSignedIn() && resource.data.isPublished == true);
-      allow create, update, delete: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.quizCode is string
+        && request.resource.data.quizCode.size() >= 6;
+      allow update, delete: if isAdmin() && resource.data.createdBy == request.auth.uid;
 
       match /questions/{questionId} {
         allow read: if isAdmin()
           || (isSignedIn() && get(/databases/$(database)/documents/quizzes/$(quizId)).data.isPublished == true);
-        allow create, update, delete: if isAdmin();
+        allow create, update, delete: if isAdmin()
+          && get(/databases/$(database)/documents/quizzes/$(quizId)).data.createdBy == request.auth.uid;
       }
     }
 
     // Quiz attempts:
-    // - Users can create attempts only for themselves.
-    // - Users can read their own attempts; admins can read all attempts.
+    // - Deterministic document ID ({userId}_{quizId}) guarantees strictly 1 attempt per user per quiz.
+    // - Users can read their own attempts; admins can read attempts for their own quizzes.
     // - Attempts are immutable once submitted.
     match /attempts/{attemptId} {
-      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      // Allow users to check their own deterministic attempt doc even before it exists.
+      allow get: if isSignedIn() && (
+        attemptId.matches('^' + request.auth.uid + '_.*')
+        || (resource != null && resource.data.userId == request.auth.uid)
+        || (
+          isAdmin()
+          && resource != null
+          && resource.data.adminId == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.adminId
+        )
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid
+        || (
+          isAdmin()
+          && resource.data.adminId == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.adminId
+        )
+      );
       allow create: if isSignedIn()
         && request.resource.data.userId == request.auth.uid
+        && attemptId == (request.auth.uid + '_' + request.resource.data.quizId)
+        && !exists(/databases/$(database)/documents/attempts/$(attemptId))
         && request.resource.data.score >= 0
         && request.resource.data.totalQuestions > 0
         && request.resource.data.score <= request.resource.data.totalQuestions;

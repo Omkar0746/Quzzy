@@ -8,11 +8,20 @@ import kotlinx.coroutines.flow.Flow
 interface QuizRepository {
     fun observeQuizzes(publishedOnly: Boolean): Flow<Resource<List<Quiz>>>
 
+    fun observeQuizzesByAdminId(
+        adminId: String,
+        publishedOnly: Boolean = true
+    ): Flow<Resource<List<Quiz>>>
+
+    fun observeQuizzesByCreator(creatorUid: String): Flow<Resource<List<Quiz>>>
+
     suspend fun getQuizById(quizId: String): Resource<Quiz>
 
     suspend fun createQuiz(quiz: Quiz): Resource<String>
 
     suspend fun updateQuiz(quiz: Quiz): Resource<Unit>
+
+    suspend fun ensureQuizCode(quizId: String): Resource<String>
 
     suspend fun deleteQuiz(quizId: String): Resource<Unit>
 

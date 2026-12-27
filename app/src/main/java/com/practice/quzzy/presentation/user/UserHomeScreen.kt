@@ -15,17 +15,27 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -34,19 +44,27 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.practice.quzzy.core.common.formatQuestionCount
 import com.practice.quzzy.core.common.formatTimestamp
 import com.practice.quzzy.domain.model.Quiz
 import com.practice.quzzy.domain.model.QuizAttempt
@@ -58,10 +76,23 @@ fun UserHomeScreen(
     currentUser: User?,
     uiState: UserHomeUiState,
     onTabSelected: (UserTab) -> Unit,
-    onStartQuizClick: (String) -> Unit,
+    onAdminIdInputChanged: (String) -> Unit,
+    onSearchByAdminIdClick: () -> Unit,
+    onClearAdminSearch: () -> Unit,
+    onQuizStartRequested: (Quiz) -> Unit,
+    onQuizCodeInputChanged: (String) -> Unit,
+    onVerifyAndStartQuiz: () -> Unit,
+    onDismissQuizCodeDialog: () -> Unit,
+    onDismissAlreadyAttemptedDialog: () -> Unit,
+    onQuizUnlocked: (String) -> Unit,
     onSignOutClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    LaunchedEffect(uiState.unlockedQuizId) {
+        val quizId = uiState.unlockedQuizId ?: return@LaunchedEffect
+        onQuizUnlocked(quizId)
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -70,7 +101,7 @@ fun UserHomeScreen(
                     Column {
                         Text(
                             text = when (uiState.selectedTab) {
-                                UserTab.QUIZZES -> "Available Quizzes"
+                                UserTab.QUIZZES -> "Find Quizzes"
                                 UserTab.HISTORY -> "Attempt History"
                                 UserTab.PROFILE -> "Profile"
                             }
@@ -122,10 +153,11 @@ fun UserHomeScreen(
         ) {
             when (uiState.selectedTab) {
                 UserTab.QUIZZES -> UserQuizzesTab(
-                    quizzes = uiState.quizzes,
-                    isLoading = uiState.isLoadingQuizzes,
-                    errorMessage = uiState.errorMessage,
-                    onStartQuizClick = onStartQuizClick
+                    uiState = uiState,
+                    onAdminIdInputChanged = onAdminIdInputChanged,
+                    onSearchByAdminIdClick = onSearchByAdminIdClick,
+                    onClearAdminSearch = onClearAdminSearch,
+                    onQuizStartRequested = onQuizStartRequested
                 )
 
                 UserTab.HISTORY -> UserHistoryTab(
@@ -138,6 +170,295 @@ fun UserHomeScreen(
                     user = currentUser,
                     onSignOutClick = onSignOutClick
                 )
+            }
+        }
+    }
+
+    uiState.quizPendingUnlock?.let { quiz ->
+        AlertDialog(
+            onDismissRequest = onDismissQuizCodeDialog,
+            icon = { Icon(Icons.Default.Key, contentDescription = null) },
+            title = { Text("Enter Quiz ID") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Enter the unique Quiz ID provided by your admin to start \"${quiz.title}\".",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    OutlinedTextField(
+                        value = uiState.quizCodeInput,
+                        onValueChange = onQuizCodeInputChanged,
+                        label = { Text("Quiz ID (e.g. QZ-7K3M9P)") },
+                        singleLine = true,
+                        isError = uiState.quizCodeError != null,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { onVerifyAndStartQuiz() }),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (uiState.quizCodeError != null) {
+                        Text(
+                            text = uiState.quizCodeError,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = onVerifyAndStartQuiz) {
+                    Text("Start Quiz")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissQuizCodeDialog) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    uiState.alreadyAttemptedQuizTitle?.let { quizTitle ->
+        AlertDialog(
+            onDismissRequest = onDismissAlreadyAttemptedDialog,
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = { Text("One Attempt Only") },
+            text = {
+                Text(
+                    "You have already completed \"$quizTitle\". Each quiz can only be attempted once."
+                )
+            },
+            confirmButton = {
+                Button(onClick = onDismissAlreadyAttemptedDialog) {
+                    Text("OK")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun UserQuizzesTab(
+    uiState: UserHomeUiState,
+    onAdminIdInputChanged: (String) -> Unit,
+    onSearchByAdminIdClick: () -> Unit,
+    onClearAdminSearch: () -> Unit,
+    onQuizStartRequested: (Quiz) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp)
+    ) {
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Search by Admin ID",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = uiState.adminIdInput,
+                        onValueChange = onAdminIdInputChanged,
+                        placeholder = { Text("ADM-XXXXXXXX") },
+                        leadingIcon = { Icon(Icons.Default.Badge, contentDescription = null) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { onSearchByAdminIdClick() }),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = onSearchByAdminIdClick,
+                        modifier = Modifier.height(54.dp)
+                    ) {
+                        Icon(Icons.Default.Search, contentDescription = "Find quizzes")
+                    }
+                }
+
+                if (uiState.activeAdminId != null) {
+                    InputChip(
+                        selected = true,
+                        onClick = onClearAdminSearch,
+                        label = {
+                            Text(
+                                text = "Admin: ${uiState.activeAdminId}",
+                                fontFamily = FontFamily.Monospace
+                            )
+                        },
+                        trailingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Clear filter",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    )
+                }
+
+                if (uiState.searchErrorMessage != null) {
+                    Text(
+                        text = uiState.searchErrorMessage,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Box(modifier = Modifier.weight(1f)) {
+            when {
+                uiState.isLoadingQuizzes -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+
+                uiState.activeAdminId == null -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(48.dp)
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "Enter an Admin ID to view quizzes",
+                            style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "You will also need the unique Quiz ID from your admin to start any quiz.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+
+                uiState.quizzes.isEmpty() -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No published quizzes found for ${uiState.activeAdminId}.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(uiState.quizzes, key = { it.id }) { quiz ->
+                            val isAttempted = quiz.id in uiState.attemptedQuizIds
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = quiz.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        AssistChip(
+                                            onClick = {},
+                                            label = { Text(quiz.category) }
+                                        )
+                                    }
+
+                                    if (quiz.description.isNotBlank()) {
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = quiz.description,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.height(12.dp))
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "${quiz.durationMinutes} min • ${formatQuestionCount(quiz.questionCount)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        if (isAttempted) {
+                                            OutlinedButton(
+                                                onClick = { onQuizStartRequested(quiz) }
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.CheckCircle,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Completed")
+                                            }
+                                        } else {
+                                            FilledTonalButton(
+                                                onClick = { onQuizStartRequested(quiz) },
+                                                enabled = quiz.questionCount > 0 && !uiState.isCheckingAttempt
+                                            ) {
+                                                Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Start")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -260,118 +581,6 @@ private fun UserProfileDetailRow(
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium
             )
-        }
-    }
-}
-
-@Composable
-private fun UserQuizzesTab(
-    quizzes: List<Quiz>,
-    isLoading: Boolean,
-    errorMessage: String?,
-    onStartQuizClick: (String) -> Unit
-) {
-    when {
-        isLoading && quizzes.isEmpty() -> {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-        }
-
-        errorMessage != null && quizzes.isEmpty() -> {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = errorMessage,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-        }
-
-        quizzes.isEmpty() -> {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "No quizzes available right now. Check back soon!",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        else -> {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(quizzes, key = { it.id }) { quiz ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = quiz.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                AssistChip(
-                                    onClick = {},
-                                    label = { Text(quiz.category) }
-                                )
-                            }
-
-                            if (quiz.description.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = quiz.description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "${quiz.durationMinutes} min • ${quiz.questionCount} questions",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                FilledTonalButton(
-                                    onClick = { onStartQuizClick(quiz.id) },
-                                    enabled = quiz.questionCount > 0
-                                ) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = null)
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Start")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }

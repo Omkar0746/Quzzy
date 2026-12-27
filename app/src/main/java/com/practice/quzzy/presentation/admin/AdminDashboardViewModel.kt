@@ -5,11 +5,13 @@ import androidx.lifecycle.viewModelScope
 import com.practice.quzzy.core.common.Resource
 import com.practice.quzzy.domain.model.Quiz
 import com.practice.quzzy.domain.model.QuizAttempt
-import com.practice.quzzy.domain.usecase.attempt.ObserveAllAttemptsUseCase
+import com.practice.quzzy.domain.usecase.attempt.ObserveAdminAttemptsUseCase
 import com.practice.quzzy.domain.usecase.quiz.DeleteQuizUseCase
-import com.practice.quzzy.domain.usecase.quiz.ObserveQuizzesUseCase
+import com.practice.quzzy.domain.usecase.quiz.EnsureQuizCodeUseCase
+import com.practice.quzzy.domain.usecase.quiz.ObserveAdminQuizzesUseCase
 import com.practice.quzzy.domain.usecase.quiz.UpdateQuizUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,8 +34,9 @@ data class AdminDashboardUiState(
 
 @HiltViewModel
 class AdminDashboardViewModel @Inject constructor(
-    private val observeQuizzesUseCase: ObserveQuizzesUseCase,
-    private val observeAllAttemptsUseCase: ObserveAllAttemptsUseCase,
+    private val observeAdminQuizzesUseCase: ObserveAdminQuizzesUseCase,
+    private val observeAdminAttemptsUseCase: ObserveAdminAttemptsUseCase,
+    private val ensureQuizCodeUseCase: EnsureQuizCodeUseCase,
     private val updateQuizUseCase: UpdateQuizUseCase,
     private val deleteQuizUseCase: DeleteQuizUseCase
 ) : ViewModel() {
@@ -41,49 +44,55 @@ class AdminDashboardViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(AdminDashboardUiState())
     val uiState: StateFlow<AdminDashboardUiState> = _uiState.asStateFlow()
 
-    init {
-        observeAllQuizzes()
-        observeAllAttempts()
-    }
+    private var quizzesJob: Job? = null
+    private var attemptsJob: Job? = null
+    private var boundCreatorUid: String? = null
+    private var boundAdminId: String? = null
 
-    private fun observeAllQuizzes() {
-        viewModelScope.launch {
-            observeQuizzesUseCase(publishedOnly = false).collect { resource ->
-                when (resource) {
-                    is Resource.Loading -> _uiState.update {
-                        it.copy(isLoadingQuizzes = true, errorMessage = null)
-                    }
+    fun bindAdmin(creatorUid: String, adminId: String) {
+        if (creatorUid.isNotBlank() && creatorUid != boundCreatorUid) {
+            boundCreatorUid = creatorUid
+            quizzesJob?.cancel()
+            quizzesJob = viewModelScope.launch {
+                observeAdminQuizzesUseCase(creatorUid).collect { resource ->
+                    when (resource) {
+                        is Resource.Loading -> _uiState.update {
+                            it.copy(isLoadingQuizzes = true, errorMessage = null)
+                        }
 
-                    is Resource.Success -> _uiState.update {
-                        it.copy(
-                            isLoadingQuizzes = false,
-                            quizzes = resource.data,
-                            errorMessage = null
-                        )
-                    }
+                        is Resource.Success -> _uiState.update {
+                            it.copy(
+                                isLoadingQuizzes = false,
+                                quizzes = resource.data,
+                                errorMessage = null
+                            )
+                        }
 
-                    is Resource.Error -> _uiState.update {
-                        it.copy(isLoadingQuizzes = false, errorMessage = resource.message)
+                        is Resource.Error -> _uiState.update {
+                            it.copy(isLoadingQuizzes = false, errorMessage = resource.message)
+                        }
                     }
                 }
             }
         }
-    }
 
-    private fun observeAllAttempts() {
-        viewModelScope.launch {
-            observeAllAttemptsUseCase().collect { resource ->
-                when (resource) {
-                    is Resource.Loading -> _uiState.update {
-                        it.copy(isLoadingAttempts = true)
-                    }
+        if (adminId.isNotBlank() && adminId != boundAdminId) {
+            boundAdminId = adminId
+            attemptsJob?.cancel()
+            attemptsJob = viewModelScope.launch {
+                observeAdminAttemptsUseCase(adminId).collect { resource ->
+                    when (resource) {
+                        is Resource.Loading -> _uiState.update {
+                            it.copy(isLoadingAttempts = true)
+                        }
 
-                    is Resource.Success -> _uiState.update {
-                        it.copy(isLoadingAttempts = false, attempts = resource.data)
-                    }
+                        is Resource.Success -> _uiState.update {
+                            it.copy(isLoadingAttempts = false, attempts = resource.data)
+                        }
 
-                    is Resource.Error -> _uiState.update {
-                        it.copy(isLoadingAttempts = false, errorMessage = resource.message)
+                        is Resource.Error -> _uiState.update {
+                            it.copy(isLoadingAttempts = false, errorMessage = resource.message)
+                        }
                     }
                 }
             }
@@ -92,6 +101,22 @@ class AdminDashboardViewModel @Inject constructor(
 
     fun onTabSelected(tab: AdminTab) {
         _uiState.update { it.copy(selectedTab = tab) }
+    }
+
+    fun generateQuizCode(quiz: Quiz) {
+        viewModelScope.launch {
+            when (val result = ensureQuizCodeUseCase(quiz.id)) {
+                is Resource.Success -> _uiState.update {
+                    it.copy(message = "Quiz ID generated: ${result.data}", errorMessage = null)
+                }
+
+                is Resource.Error -> _uiState.update {
+                    it.copy(errorMessage = result.message)
+                }
+
+                Resource.Loading -> Unit
+            }
+        }
     }
 
     fun togglePublishQuiz(quiz: Quiz) {
