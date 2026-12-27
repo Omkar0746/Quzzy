@@ -4,6 +4,7 @@ import com.practice.quzzy.core.common.Resource
 import com.practice.quzzy.domain.model.User
 import com.practice.quzzy.domain.model.UserRole
 import com.practice.quzzy.domain.repository.AuthRepository
+import com.practice.quzzy.domain.usecase.auth.DeleteAccountUseCase
 import com.practice.quzzy.domain.usecase.auth.LoginUseCase
 import com.practice.quzzy.domain.usecase.auth.RegisterUserUseCase
 import kotlinx.coroutines.flow.Flow
@@ -62,6 +63,35 @@ class AuthUseCasesTest {
 
         override suspend fun ensureAdminId(userId: String): Resource<String> =
             Resource.Success("ADM-TEST1234")
+
+        override suspend fun updateProfile(
+            userId: String,
+            name: String,
+            mobileNumber: String
+        ): Resource<User> {
+            val current = storedUser ?: return Resource.Error("Not found")
+            val updated = current.copy(name = name, mobileNumber = mobileNumber)
+            storedUser = updated
+            return Resource.Success(updated)
+        }
+
+        override suspend fun updateProfilePhoto(
+            userId: String,
+            photoBase64: String?
+        ): Resource<User> {
+            val current = storedUser ?: return Resource.Error("Not found")
+            val updated = current.copy(photoBase64 = photoBase64)
+            storedUser = updated
+            return Resource.Success(updated)
+        }
+
+        override suspend fun sendPasswordResetEmail(email: String): Resource<Unit> =
+            Resource.Success(Unit)
+
+        override suspend fun deleteAccount(password: String): Resource<Unit> {
+            storedUser = null
+            return Resource.Success(Unit)
+        }
 
         override suspend fun getCurrentUser(): Resource<User?> = Resource.Success(storedUser)
 
@@ -131,5 +161,21 @@ class AuthUseCasesTest {
         val admin = (result as Resource.Success).data
         assertEquals(UserRole.ADMIN, admin.role)
         assertNotNull(admin.adminId)
+    }
+
+    @Test
+    fun deleteAccountUseCase_rejectsBlankPassword() = runBlocking {
+        val useCase = DeleteAccountUseCase(FakeAuthRepository())
+        val result = useCase("   ")
+        assertTrue(result is Resource.Error)
+    }
+
+    @Test
+    fun deleteAccountUseCase_deletesAccountWithPassword() = runBlocking {
+        val repo = FakeAuthRepository()
+        val useCase = DeleteAccountUseCase(repo)
+        val result = useCase("secret123")
+        assertTrue(result is Resource.Success)
+        assertNull(repo.storedUser)
     }
 }

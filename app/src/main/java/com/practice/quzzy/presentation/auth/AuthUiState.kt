@@ -11,10 +11,13 @@ data class AuthUiState(
     val password: String = "",
     val confirmPassword: String = "",
     val isLoading: Boolean = false,
+    val isUpdatingProfile: Boolean = false,
     val isCheckingSession: Boolean = true,
     val isFirebaseConfigured: Boolean = true,
     val errorMessage: String? = null,
     val successMessage: String? = null,
+    val profileFeedback: String? = null,
+    val profileError: String? = null,
     val registrationCompleted: Boolean = false,
     val currentUser: User? = null
 )

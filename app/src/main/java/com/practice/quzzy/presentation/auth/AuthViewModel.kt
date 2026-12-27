@@ -5,10 +5,14 @@ import androidx.lifecycle.viewModelScope
 import com.practice.quzzy.core.common.Resource
 import com.practice.quzzy.core.firebase.FirebaseConfigChecker
 import com.practice.quzzy.domain.model.UserRole
+import com.practice.quzzy.domain.usecase.auth.DeleteAccountUseCase
 import com.practice.quzzy.domain.usecase.auth.LoginUseCase
 import com.practice.quzzy.domain.usecase.auth.LogoutUseCase
 import com.practice.quzzy.domain.usecase.auth.ObserveCurrentUserUseCase
 import com.practice.quzzy.domain.usecase.auth.RegisterUserUseCase
+import com.practice.quzzy.domain.usecase.auth.SendPasswordResetEmailUseCase
+import com.practice.quzzy.domain.usecase.auth.UpdateProfilePhotoUseCase
+import com.practice.quzzy.domain.usecase.auth.UpdateProfileUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +27,10 @@ class AuthViewModel @Inject constructor(
     private val registerUserUseCase: RegisterUserUseCase,
     private val logoutUseCase: LogoutUseCase,
     private val observeCurrentUserUseCase: ObserveCurrentUserUseCase,
+    private val updateProfileUseCase: UpdateProfileUseCase,
+    private val updateProfilePhotoUseCase: UpdateProfilePhotoUseCase,
+    private val sendPasswordResetEmailUseCase: SendPasswordResetEmailUseCase,
+    private val deleteAccountUseCase: DeleteAccountUseCase,
     private val firebaseConfigChecker: FirebaseConfigChecker
 ) : ViewModel() {
 
@@ -76,6 +84,10 @@ class AuthViewModel @Inject constructor(
 
     fun clearMessages() {
         _uiState.update { it.copy(errorMessage = null, successMessage = null) }
+    }
+
+    fun clearProfileFeedback() {
+        _uiState.update { it.copy(profileFeedback = null, profileError = null) }
     }
 
     fun consumeRegistrationCompleted() {
@@ -151,6 +163,114 @@ class AuthViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(isLoading = false, errorMessage = result.message)
                     }
+                }
+
+                Resource.Loading -> Unit
+            }
+        }
+    }
+
+    fun updateProfile(name: String, mobileNumber: String, onSuccess: () -> Unit) {
+        val userId = _uiState.value.currentUser?.id.orEmpty()
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(isUpdatingProfile = true, profileError = null, profileFeedback = null)
+            }
+            when (val result = updateProfileUseCase(userId, name, mobileNumber)) {
+                is Resource.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isUpdatingProfile = false,
+                            currentUser = result.data,
+                            profileFeedback = "Profile updated!",
+                            profileError = null
+                        )
+                    }
+                    onSuccess()
+                }
+
+                is Resource.Error -> _uiState.update {
+                    it.copy(isUpdatingProfile = false, profileError = result.message)
+                }
+
+                Resource.Loading -> Unit
+            }
+        }
+    }
+
+    fun updateProfilePhoto(photoBase64: String?) {
+        val userId = _uiState.value.currentUser?.id.orEmpty()
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(isUpdatingProfile = true, profileError = null, profileFeedback = null)
+            }
+            when (val result = updateProfilePhotoUseCase(userId, photoBase64)) {
+                is Resource.Success -> _uiState.update {
+                    it.copy(
+                        isUpdatingProfile = false,
+                        currentUser = result.data,
+                        profileFeedback = if (photoBase64 != null) {
+                            "Profile photo updated!"
+                        } else {
+                            "Profile photo removed."
+                        }
+                    )
+                }
+
+                is Resource.Error -> _uiState.update {
+                    it.copy(isUpdatingProfile = false, profileError = result.message)
+                }
+
+                Resource.Loading -> Unit
+            }
+        }
+    }
+
+    fun sendPasswordResetEmail(onSuccess: () -> Unit) {
+        val email = _uiState.value.currentUser?.email.orEmpty()
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(isUpdatingProfile = true, profileError = null, profileFeedback = null)
+            }
+            when (val result = sendPasswordResetEmailUseCase(email)) {
+                is Resource.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isUpdatingProfile = false,
+                            profileFeedback = "Password reset link sent to $email."
+                        )
+                    }
+                    onSuccess()
+                }
+
+                is Resource.Error -> _uiState.update {
+                    it.copy(isUpdatingProfile = false, profileError = result.message)
+                }
+
+                Resource.Loading -> Unit
+            }
+        }
+    }
+
+    fun deleteAccount(password: String, onSuccess: () -> Unit) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(isUpdatingProfile = true, profileError = null, profileFeedback = null)
+            }
+            when (val result = deleteAccountUseCase(password)) {
+                is Resource.Success -> {
+                    _uiState.update {
+                        AuthUiState(
+                            isFirebaseConfigured = firebaseConfigChecker.isConfigured(),
+                            isCheckingSession = false,
+                            successMessage = "Your account and data have been permanently deleted."
+                        )
+                    }
+                    onSuccess()
+                }
+
+                is Resource.Error -> _uiState.update {
+                    it.copy(isUpdatingProfile = false, profileError = result.message)
                 }
 
                 Resource.Loading -> Unit

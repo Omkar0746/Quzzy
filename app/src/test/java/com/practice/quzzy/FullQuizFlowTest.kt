@@ -4,6 +4,7 @@ import com.practice.quzzy.core.common.AdminIdGenerator
 import com.practice.quzzy.core.common.QuizCodeGenerator
 import com.practice.quzzy.core.common.Resource
 import com.practice.quzzy.domain.model.Question
+import com.practice.quzzy.domain.model.QuestionResponse
 import com.practice.quzzy.domain.model.Quiz
 import com.practice.quzzy.domain.model.QuizAttempt
 import com.practice.quzzy.domain.model.User
@@ -12,12 +13,15 @@ import com.practice.quzzy.domain.repository.AttemptRepository
 import com.practice.quzzy.domain.repository.AuthRepository
 import com.practice.quzzy.domain.repository.QuizRepository
 import com.practice.quzzy.domain.usecase.attempt.CheckQuizAttemptedUseCase
+import com.practice.quzzy.domain.usecase.attempt.GetAttemptByIdUseCase
 import com.practice.quzzy.domain.usecase.attempt.ObserveAdminAttemptsUseCase
 import com.practice.quzzy.domain.usecase.attempt.ObserveUserAttemptsUseCase
 import com.practice.quzzy.domain.usecase.attempt.SubmitQuizAttemptUseCase
 import com.practice.quzzy.domain.usecase.auth.LoginUseCase
 import com.practice.quzzy.domain.usecase.auth.LogoutUseCase
 import com.practice.quzzy.domain.usecase.auth.RegisterUserUseCase
+import com.practice.quzzy.domain.usecase.auth.UpdateProfilePhotoUseCase
+import com.practice.quzzy.domain.usecase.auth.UpdateProfileUseCase
 import com.practice.quzzy.domain.usecase.quiz.AddQuestionUseCase
 import com.practice.quzzy.domain.usecase.quiz.CreateQuizUseCase
 import com.practice.quzzy.domain.usecase.quiz.GetQuizByIdUseCase
@@ -106,6 +110,47 @@ class FullQuizFlowTest {
                 currentUserFlow.value = updated
             }
             return Resource.Success(newId)
+        }
+
+        override suspend fun updateProfile(
+            userId: String,
+            name: String,
+            mobileNumber: String
+        ): Resource<User> {
+            val match = accounts.entries.firstOrNull { it.value.first.id == userId }
+                ?: return Resource.Error("User not found.")
+            val updated = match.value.first.copy(name = name, mobileNumber = mobileNumber)
+            accounts[match.key] = updated to match.value.second
+            if (currentUserFlow.value?.id == userId) {
+                currentUserFlow.value = updated
+            }
+            return Resource.Success(updated)
+        }
+
+        override suspend fun updateProfilePhoto(
+            userId: String,
+            photoBase64: String?
+        ): Resource<User> {
+            val match = accounts.entries.firstOrNull { it.value.first.id == userId }
+                ?: return Resource.Error("User not found.")
+            val updated = match.value.first.copy(photoBase64 = photoBase64)
+            accounts[match.key] = updated to match.value.second
+            if (currentUserFlow.value?.id == userId) {
+                currentUserFlow.value = updated
+            }
+            return Resource.Success(updated)
+        }
+
+        override suspend fun sendPasswordResetEmail(email: String): Resource<Unit> =
+            Resource.Success(Unit)
+
+        override suspend fun deleteAccount(password: String): Resource<Unit> {
+            val current = currentUserFlow.value ?: return Resource.Error("No signed-in user.")
+            val entry = accounts[current.email.lowercase()] ?: return Resource.Error("Not found.")
+            if (entry.second != password) return Resource.Error("Incorrect password.")
+            accounts.remove(current.email.lowercase())
+            currentUserFlow.value = null
+            return Resource.Success(Unit)
         }
 
         override suspend fun getCurrentUser(): Resource<User?> =
@@ -216,6 +261,10 @@ class FullQuizFlowTest {
             attempts.value = attempts.value + (id to attempt.copy(id = id))
             return Resource.Success(id)
         }
+
+        override suspend fun getAttemptById(attemptId: String): Resource<QuizAttempt> =
+            attempts.value[attemptId]?.let { Resource.Success(it) }
+                ?: Resource.Error("Attempt not found.")
 
         override suspend fun hasUserAttemptedQuiz(userId: String, quizId: String): Resource<Boolean> =
             Resource.Success(docId(userId, quizId) in attempts.value)
@@ -371,7 +420,16 @@ class FullQuizFlowTest {
             questions[0].id to 1, // correct ("val")
             questions[1].id to 0  // incorrect ("start()")
         )
-        val score = questions.count { selectedAnswers[it.id] == it.correctOptionIndex }
+        val responses = questions.map { q ->
+            QuestionResponse(
+                questionId = q.id,
+                questionText = q.text,
+                options = q.options,
+                correctOptionIndex = q.correctOptionIndex,
+                selectedOptionIndex = selectedAnswers[q.id]
+            )
+        }
+        val score = responses.count { it.isCorrect }
         assertEquals(1, score)
 
         val submitResult = submitAttempt(
@@ -383,13 +441,30 @@ class FullQuizFlowTest {
                 userName = user.name,
                 score = score,
                 totalQuestions = questions.size,
-                submittedAt = System.currentTimeMillis()
+                submittedAt = System.currentTimeMillis(),
+                responses = responses
             )
         )
         assertTrue(submitResult is Resource.Success)
-        assertEquals("${user.id}_${quizForUser.id}", (submitResult as Resource.Success).data)
+        val savedAttemptId = (submitResult as Resource.Success).data
+        assertEquals("${user.id}_${quizForUser.id}", savedAttemptId)
 
-        // 11. User sees attempt in History & CANNOT attempt the same quiz a 2nd time
+        // 11. Both User and Admin can inspect detailed question-by-question answer review
+        val getAttemptById = GetAttemptByIdUseCase(attemptRepo)
+        val review = (getAttemptById(savedAttemptId) as Resource.Success).data
+        assertEquals(2, review.responses.size)
+        assertTrue(review.responses[0].isCorrect)
+        assertTrue(!review.responses[1].isCorrect)
+
+        // 12. User updates profile name & photo
+        val updateProfile = UpdateProfileUseCase(authRepo)
+        val updatePhoto = UpdateProfilePhotoUseCase(authRepo)
+        val renamedUser = (updateProfile(user.id, "Priya Updated", "9998887776") as Resource.Success).data
+        assertEquals("Priya Updated", renamedUser.name)
+        val withPhoto = (updatePhoto(user.id, "base64sample==") as Resource.Success).data
+        assertEquals("base64sample==", withPhoto.photoBase64)
+
+        // 13. User sees attempt in History & CANNOT attempt the same quiz a 2nd time
         val userHistory = (observeUserAttempts(user.id).first() as Resource.Success).data
         assertEquals(1, userHistory.size)
         assertEquals(1, userHistory.first().score)
@@ -407,7 +482,7 @@ class FullQuizFlowTest {
         )
         assertTrue(secondAttempt is Resource.Error)
 
-        // 12. Admin sees user's result in their own Admin Results tab
+        // 14. Admin sees user's result in their own Admin Results tab
         val adminResults = (observeAdminAttempts(admin.adminId!!).first() as Resource.Success).data
         assertEquals(1, adminResults.size)
         assertEquals("Priya Learner", adminResults.first().userName)

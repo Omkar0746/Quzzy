@@ -5,12 +5,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.practice.quzzy.core.common.Resource
 import com.practice.quzzy.domain.model.Question
+import com.practice.quzzy.domain.model.QuestionReport
+import com.practice.quzzy.domain.model.QuestionResponse
 import com.practice.quzzy.domain.model.Quiz
 import com.practice.quzzy.domain.model.QuizAttempt
 import com.practice.quzzy.domain.usecase.attempt.CheckQuizAttemptedUseCase
 import com.practice.quzzy.domain.usecase.attempt.SubmitQuizAttemptUseCase
 import com.practice.quzzy.domain.usecase.quiz.GetQuizByIdUseCase
 import com.practice.quzzy.domain.usecase.quiz.ObserveQuizQuestionsUseCase
+import com.practice.quzzy.domain.usecase.report.SubmitQuestionReportUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -35,7 +38,12 @@ data class QuizPlayerUiState(
     val showSubmitConfirmDialog: Boolean = false,
     val submittedAttempt: QuizAttempt? = null,
     val saveWarning: String? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    // Question reporting
+    val reportQuestionTarget: IndexedValue<Question>? = null,
+    val isSubmittingReport: Boolean = false,
+    val reportError: String? = null,
+    val reportMessage: String? = null
 ) {
     val currentQuestion: Question?
         get() = questions.getOrNull(currentQuestionIndex)
@@ -53,7 +61,8 @@ class QuizPlayerViewModel @Inject constructor(
     private val getQuizByIdUseCase: GetQuizByIdUseCase,
     private val observeQuizQuestionsUseCase: ObserveQuizQuestionsUseCase,
     private val checkQuizAttemptedUseCase: CheckQuizAttemptedUseCase,
-    private val submitQuizAttemptUseCase: SubmitQuizAttemptUseCase
+    private val submitQuizAttemptUseCase: SubmitQuizAttemptUseCase,
+    private val submitQuestionReportUseCase: SubmitQuestionReportUseCase
 ) : ViewModel() {
 
     private val quizId: String = checkNotNull(savedStateHandle.get<String>("quizId"))
@@ -172,6 +181,69 @@ class QuizPlayerViewModel @Inject constructor(
         }
     }
 
+    fun openReportCurrentQuestion() {
+        val state = _uiState.value
+        val current = state.currentQuestion ?: return
+        _uiState.update {
+            it.copy(
+                reportQuestionTarget = IndexedValue(state.currentQuestionIndex, current),
+                reportError = null
+            )
+        }
+    }
+
+    fun openReportForQuestion(index: Int, question: Question) {
+        _uiState.update {
+            it.copy(
+                reportQuestionTarget = IndexedValue(index, question),
+                reportError = null
+            )
+        }
+    }
+
+    fun dismissReportDialog() {
+        _uiState.update { it.copy(reportQuestionTarget = null, reportError = null) }
+    }
+
+    fun submitReport(reason: String, message: String) {
+        val quiz = _uiState.value.quiz ?: return
+        val target = _uiState.value.reportQuestionTarget ?: return
+        val report = QuestionReport(
+            quizId = quiz.id,
+            quizTitle = quiz.title,
+            adminId = quiz.adminId,
+            questionId = target.value.id,
+            questionText = target.value.text,
+            userId = currentUserId,
+            userName = currentUserName,
+            reason = reason,
+            message = message
+        )
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmittingReport = true, reportError = null) }
+            when (val result = submitQuestionReportUseCase(report)) {
+                is Resource.Success -> _uiState.update {
+                    it.copy(
+                        isSubmittingReport = false,
+                        reportQuestionTarget = null,
+                        reportError = null,
+                        reportMessage = "Report sent to admin."
+                    )
+                }
+
+                is Resource.Error -> _uiState.update {
+                    it.copy(isSubmittingReport = false, reportError = result.message)
+                }
+
+                Resource.Loading -> Unit
+            }
+        }
+    }
+
+    fun clearReportMessage() {
+        _uiState.update { it.copy(reportMessage = null) }
+    }
+
     fun requestSubmit() {
         val state = _uiState.value
         if (state.unansweredCount > 0) {
@@ -193,9 +265,16 @@ class QuizPlayerViewModel @Inject constructor(
         timerJob?.cancel()
         _uiState.update { it.copy(isSubmitting = true, showSubmitConfirmDialog = false) }
 
-        val score = state.questions.count { question ->
-            state.selectedAnswers[question.id] == question.correctOptionIndex
+        val responses = state.questions.map { question ->
+            QuestionResponse(
+                questionId = question.id,
+                questionText = question.text,
+                options = question.options,
+                correctOptionIndex = question.correctOptionIndex,
+                selectedOptionIndex = state.selectedAnswers[question.id]
+            )
         }
+        val score = responses.count { it.isCorrect }
 
         val attempt = QuizAttempt(
             quizId = quiz.id,
@@ -205,7 +284,8 @@ class QuizPlayerViewModel @Inject constructor(
             userName = currentUserName,
             score = score,
             totalQuestions = state.questions.size,
-            submittedAt = System.currentTimeMillis()
+            submittedAt = System.currentTimeMillis(),
+            responses = responses
         )
 
         viewModelScope.launch {

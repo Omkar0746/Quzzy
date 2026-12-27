@@ -9,5 +9,6 @@ data class QuizAttempt(
     val userName: String,
     val score: Int,
     val totalQuestions: Int,
-    val submittedAt: Long = 0L
+    val submittedAt: Long = 0L,
+    val responses: List<QuestionResponse> = emptyList()
 )

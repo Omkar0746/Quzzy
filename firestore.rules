@@ -39,7 +39,14 @@ service cloud.firestore {
         );
       allow update: if isOwner(userId)
         && (
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'mobileNumber'])
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'mobileNumber', 'photoBase64'])
+            && (
+              !('photoBase64' in request.resource.data)
+              || request.resource.data.photoBase64 == null
+              || (request.resource.data.photoBase64 is string && request.resource.data.photoBase64.size() <= 300000)
+            )
+          )
           || (
             resource.data.role is string
             && resource.data.role.trim().upper() == 'ADMIN'
@@ -48,7 +55,7 @@ service cloud.firestore {
             && request.resource.data.adminId.size() >= 6
           )
         );
-      allow delete: if isAdmin();
+      allow delete: if isOwner(userId) || isAdmin();
     }
 
     // Quizzes & Questions:
@@ -99,7 +106,36 @@ service cloud.firestore {
         && request.resource.data.score >= 0
         && request.resource.data.totalQuestions > 0
         && request.resource.data.score <= request.resource.data.totalQuestions;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+
+    // Question reports:
+    // - Signed-in users can report a question to that quiz's admin (initial status must be OPEN).
+    // - Reporters and the target admin can read reports.
+    // - Only the target admin can update the report status (OPEN <-> RESOLVED).
+    // - Reporters (including during account deletion) and the target admin can delete reports.
+    match /questionReports/{reportId} {
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'OPEN';
+      allow read: if isSignedIn() && (
+        resource.data.userId == request.auth.uid
+        || (
+          isAdmin()
+          && resource.data.adminId == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.adminId
+        )
+      );
+      allow update: if isAdmin()
+        && resource.data.adminId == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.adminId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+      allow delete: if isSignedIn() && (
+        resource.data.userId == request.auth.uid
+        || (
+          isAdmin()
+          && resource.data.adminId == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.adminId
+        )
+      );
     }
   }
 }

@@ -3,13 +3,17 @@ package com.practice.quzzy.presentation.admin
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.practice.quzzy.core.common.Resource
+import com.practice.quzzy.domain.model.QuestionReport
 import com.practice.quzzy.domain.model.Quiz
 import com.practice.quzzy.domain.model.QuizAttempt
+import com.practice.quzzy.domain.model.ReportStatus
 import com.practice.quzzy.domain.usecase.attempt.ObserveAdminAttemptsUseCase
 import com.practice.quzzy.domain.usecase.quiz.DeleteQuizUseCase
 import com.practice.quzzy.domain.usecase.quiz.EnsureQuizCodeUseCase
 import com.practice.quzzy.domain.usecase.quiz.ObserveAdminQuizzesUseCase
 import com.practice.quzzy.domain.usecase.quiz.UpdateQuizUseCase
+import com.practice.quzzy.domain.usecase.report.ObserveAdminReportsUseCase
+import com.practice.quzzy.domain.usecase.report.UpdateReportStatusUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,23 +23,29 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-enum class AdminTab { QUIZZES, RESULTS, PROFILE }
+enum class AdminTab { QUIZZES, RESULTS, REPORTS, PROFILE }
 
 data class AdminDashboardUiState(
     val selectedTab: AdminTab = AdminTab.QUIZZES,
     val quizzes: List<Quiz> = emptyList(),
     val attempts: List<QuizAttempt> = emptyList(),
+    val reports: List<QuestionReport> = emptyList(),
     val isLoadingQuizzes: Boolean = false,
     val isLoadingAttempts: Boolean = false,
+    val isLoadingReports: Boolean = false,
     val quizToDelete: Quiz? = null,
     val message: String? = null,
     val errorMessage: String? = null
-)
+) {
+    val openReportCount: Int get() = reports.count { it.status == ReportStatus.OPEN }
+}
 
 @HiltViewModel
 class AdminDashboardViewModel @Inject constructor(
     private val observeAdminQuizzesUseCase: ObserveAdminQuizzesUseCase,
     private val observeAdminAttemptsUseCase: ObserveAdminAttemptsUseCase,
+    private val observeAdminReportsUseCase: ObserveAdminReportsUseCase,
+    private val updateReportStatusUseCase: UpdateReportStatusUseCase,
     private val ensureQuizCodeUseCase: EnsureQuizCodeUseCase,
     private val updateQuizUseCase: UpdateQuizUseCase,
     private val deleteQuizUseCase: DeleteQuizUseCase
@@ -46,6 +56,7 @@ class AdminDashboardViewModel @Inject constructor(
 
     private var quizzesJob: Job? = null
     private var attemptsJob: Job? = null
+    private var reportsJob: Job? = null
     private var boundCreatorUid: String? = null
     private var boundAdminId: String? = null
 
@@ -96,11 +107,58 @@ class AdminDashboardViewModel @Inject constructor(
                     }
                 }
             }
+
+            reportsJob?.cancel()
+            reportsJob = viewModelScope.launch {
+                observeAdminReportsUseCase(adminId).collect { resource ->
+                    when (resource) {
+                        is Resource.Loading -> _uiState.update {
+                            it.copy(isLoadingReports = true)
+                        }
+
+                        is Resource.Success -> _uiState.update {
+                            it.copy(isLoadingReports = false, reports = resource.data)
+                        }
+
+                        is Resource.Error -> _uiState.update {
+                            it.copy(isLoadingReports = false, errorMessage = resource.message)
+                        }
+                    }
+                }
+            }
         }
     }
 
     fun onTabSelected(tab: AdminTab) {
         _uiState.update { it.copy(selectedTab = tab) }
+    }
+
+    fun toggleReportStatus(report: QuestionReport) {
+        val nextStatus = if (report.status == ReportStatus.OPEN) {
+            ReportStatus.RESOLVED
+        } else {
+            ReportStatus.OPEN
+        }
+        viewModelScope.launch {
+            when (val result = updateReportStatusUseCase(report.id, nextStatus)) {
+                is Resource.Success -> _uiState.update {
+                    it.copy(
+                        message = if (nextStatus == ReportStatus.RESOLVED) {
+                            "Report marked as resolved."
+                        } else {
+                            "Report reopened."
+                        },
+                        errorMessage = null
+                    )
+                }
+
+                is Resource.Error -> _uiState.update {
+                    it.copy(errorMessage = result.message)
+                }
+
+                Resource.Loading -> Unit
+            }
+        }
     }
 
     fun generateQuizCode(quiz: Quiz) {

@@ -10,5 +10,6 @@ data class UserDto(
     val mobileNumber: String = "",
     val role: String = "USER",
     val adminId: String? = null,
+    val photoBase64: String? = null,
     val createdAt: Long = 0L
 )
