@@ -59,6 +59,9 @@ class QuizUseCasesTest {
         override suspend fun submitAttempt(attempt: QuizAttempt): Resource<String> =
             Resource.Success("${attempt.userId}_${attempt.quizId}")
 
+        override suspend fun getAttemptById(attemptId: String): Resource<QuizAttempt> =
+            Resource.Error("Not implemented")
+
         override suspend fun hasUserAttemptedQuiz(userId: String, quizId: String): Resource<Boolean> =
             Resource.Success((userId to quizId) in attemptedPairs)
 

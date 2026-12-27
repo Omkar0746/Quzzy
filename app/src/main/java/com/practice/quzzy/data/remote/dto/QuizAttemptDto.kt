@@ -12,5 +12,6 @@ data class QuizAttemptDto(
     val userName: String = "",
     val score: Int = 0,
     val totalQuestions: Int = 0,
-    val submittedAt: Long = 0L
+    val submittedAt: Long = 0L,
+    val responses: List<QuestionResponseDto> = emptyList()
 )

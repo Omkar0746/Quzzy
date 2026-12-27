@@ -26,6 +26,8 @@ import com.practice.quzzy.presentation.admin.QuizEditorViewModel
 import com.practice.quzzy.presentation.auth.AuthViewModel
 import com.practice.quzzy.presentation.auth.LoginScreen
 import com.practice.quzzy.presentation.auth.RegisterScreen
+import com.practice.quzzy.presentation.review.AttemptReviewScreen
+import com.practice.quzzy.presentation.review.AttemptReviewViewModel
 import com.practice.quzzy.presentation.user.QuizPlayerScreen
 import com.practice.quzzy.presentation.user.QuizPlayerViewModel
 import com.practice.quzzy.presentation.user.UserHomeScreen
@@ -59,7 +61,8 @@ fun QuzzyNavHost(
             }
         } else if (currentUser != null) {
             val expectedPrefix = if (currentUser.role == UserRole.ADMIN) "admin/" else "user/"
-            if (!currentRoute.startsWith(expectedPrefix)) {
+            val isSharedRoute = currentRoute.startsWith("review/")
+            if (!isSharedRoute && !currentRoute.startsWith(expectedPrefix)) {
                 val targetRoute = if (currentUser.role == UserRole.ADMIN) {
                     Screen.AdminDashboard.route
                 } else {
@@ -131,6 +134,9 @@ fun QuzzyNavHost(
             AdminDashboardScreen(
                 currentUser = authState.currentUser,
                 uiState = adminState,
+                isUpdatingProfile = authState.isUpdatingProfile,
+                profileFeedback = authState.profileFeedback,
+                profileError = authState.profileError,
                 onTabSelected = adminViewModel::onTabSelected,
                 onCreateQuizClick = {
                     navController.navigate(Screen.QuizEditor.createRoute("new"))
@@ -146,6 +152,15 @@ fun QuzzyNavHost(
                 onRequestDeleteQuiz = adminViewModel::requestDeleteQuiz,
                 onConfirmDeleteQuiz = adminViewModel::confirmDeleteQuiz,
                 onDismissDeleteDialog = adminViewModel::dismissDeleteDialog,
+                onAttemptClick = { attemptId ->
+                    navController.navigate(Screen.AttemptReview.createRoute(attemptId))
+                },
+                onToggleReportStatus = adminViewModel::toggleReportStatus,
+                onUpdateProfile = authViewModel::updateProfile,
+                onUpdateProfilePhoto = authViewModel::updateProfilePhoto,
+                onSendPasswordReset = authViewModel::sendPasswordResetEmail,
+                onDeleteAccount = authViewModel::deleteAccount,
+                onClearProfileFeedback = authViewModel::clearProfileFeedback,
                 onClearFeedback = adminViewModel::clearFeedback,
                 onSignOutClick = authViewModel::signOut
             )
@@ -217,6 +232,9 @@ fun QuzzyNavHost(
             UserHomeScreen(
                 currentUser = authState.currentUser,
                 uiState = userState,
+                isUpdatingProfile = authState.isUpdatingProfile,
+                profileFeedback = authState.profileFeedback,
+                profileError = authState.profileError,
                 onTabSelected = userViewModel::onTabSelected,
                 onAdminIdInputChanged = userViewModel::onAdminIdInputChanged,
                 onSearchByAdminIdClick = userViewModel::searchQuizzesByAdminId,
@@ -230,6 +248,14 @@ fun QuzzyNavHost(
                     userViewModel.consumeUnlockedQuiz()
                     navController.navigate(Screen.QuizPlayer.createRoute(quizId))
                 },
+                onAttemptClick = { attemptId ->
+                    navController.navigate(Screen.AttemptReview.createRoute(attemptId))
+                },
+                onUpdateProfile = authViewModel::updateProfile,
+                onUpdateProfilePhoto = authViewModel::updateProfilePhoto,
+                onSendPasswordReset = authViewModel::sendPasswordResetEmail,
+                onDeleteAccount = authViewModel::deleteAccount,
+                onClearProfileFeedback = authViewModel::clearProfileFeedback,
                 onSignOutClick = authViewModel::signOut
             )
         }
@@ -256,10 +282,44 @@ fun QuzzyNavHost(
                 onSelectOption = playerViewModel::selectOption,
                 onPreviousClick = playerViewModel::previousQuestion,
                 onNextClick = playerViewModel::nextQuestion,
+                onReportCurrentQuestion = playerViewModel::openReportCurrentQuestion,
+                onReportResultQuestion = playerViewModel::openReportForQuestion,
+                onDismissReportDialog = playerViewModel::dismissReportDialog,
+                onSubmitReport = playerViewModel::submitReport,
+                onClearReportMessage = playerViewModel::clearReportMessage,
                 onRequestSubmit = playerViewModel::requestSubmit,
                 onConfirmSubmit = playerViewModel::submitQuiz,
                 onDismissSubmitDialog = playerViewModel::dismissSubmitDialog,
                 onFinishClick = { navController.popBackStack() }
+            )
+        }
+
+        composable(
+            route = Screen.AttemptReview.route,
+            arguments = listOf(
+                navArgument(Screen.AttemptReview.ARG_ATTEMPT_ID) { type = NavType.StringType }
+            )
+        ) {
+            val reviewViewModel: AttemptReviewViewModel = hiltViewModel()
+            val reviewState by reviewViewModel.uiState.collectAsStateWithLifecycle()
+            val currentUser = authState.currentUser
+            AttemptReviewScreen(
+                uiState = reviewState,
+                canReportQuestions = currentUser?.role == UserRole.USER,
+                onFilterSelected = reviewViewModel::onFilterSelected,
+                onOpenReportDialog = reviewViewModel::openReportDialog,
+                onDismissReportDialog = reviewViewModel::dismissReportDialog,
+                onSubmitReport = { reason, message ->
+                    reviewViewModel.submitReport(
+                        reason = reason,
+                        message = message,
+                        reporterId = currentUser?.id.orEmpty(),
+                        reporterName = currentUser?.name.orEmpty()
+                    )
+                },
+                onClearReportFeedback = reviewViewModel::clearReportFeedback,
+                onRetryClick = reviewViewModel::loadAttempt,
+                onNavigateBack = { navController.popBackStack() }
             )
         }
     }

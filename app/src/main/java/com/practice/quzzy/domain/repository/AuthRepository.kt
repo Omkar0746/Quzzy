@@ -40,6 +40,21 @@ interface AuthRepository {
      */
     suspend fun ensureAdminId(userId: String): Resource<String>
 
+    suspend fun updateProfile(
+        userId: String,
+        name: String,
+        mobileNumber: String
+    ): Resource<User>
+
+    suspend fun updateProfilePhoto(
+        userId: String,
+        photoBase64: String?
+    ): Resource<User>
+
+    suspend fun sendPasswordResetEmail(email: String): Resource<Unit>
+
+    suspend fun deleteAccount(password: String): Resource<Unit>
+
     suspend fun getCurrentUser(): Resource<User?>
 
     suspend fun signOut()

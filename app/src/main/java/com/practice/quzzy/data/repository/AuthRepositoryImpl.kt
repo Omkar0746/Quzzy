@@ -1,5 +1,6 @@
 package com.practice.quzzy.data.repository
 
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.practice.quzzy.core.common.AdminIdGenerator
@@ -190,6 +191,118 @@ class AuthRepositoryImpl @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 Resource.Error(e.localizedMessage ?: "Failed to generate Admin ID.", e)
+            }
+        }
+
+    override suspend fun updateProfile(
+        userId: String,
+        name: String,
+        mobileNumber: String
+    ): Resource<User> = withContext(dispatchers.io) {
+        if (!firebaseConfigChecker.isConfigured()) {
+            return@withContext Resource.Error(FirebaseConfigChecker.NOT_CONFIGURED_MESSAGE)
+        }
+        try {
+            val docRef = firestore.get()
+                .collection(FirestoreConstants.USERS_COLLECTION)
+                .document(userId)
+            docRef.update(
+                mapOf(
+                    FirestoreConstants.FIELD_NAME to name,
+                    FirestoreConstants.FIELD_MOBILE_NUMBER to mobileNumber
+                )
+            ).await()
+            val updated = docRef.get().await().toObject(UserDto::class.java)?.toDomain()
+                ?: return@withContext Resource.Error("Failed to reload updated profile.")
+            Resource.Success(updated)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Resource.Error(e.localizedMessage ?: "Failed to update profile.", e)
+        }
+    }
+
+    override suspend fun updateProfilePhoto(
+        userId: String,
+        photoBase64: String?
+    ): Resource<User> = withContext(dispatchers.io) {
+        if (!firebaseConfigChecker.isConfigured()) {
+            return@withContext Resource.Error(FirebaseConfigChecker.NOT_CONFIGURED_MESSAGE)
+        }
+        try {
+            val docRef = firestore.get()
+                .collection(FirestoreConstants.USERS_COLLECTION)
+                .document(userId)
+            docRef.update(FirestoreConstants.FIELD_PHOTO_BASE64, photoBase64).await()
+            val updated = docRef.get().await().toObject(UserDto::class.java)?.toDomain()
+                ?: return@withContext Resource.Error("Failed to reload updated profile.")
+            Resource.Success(updated)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Resource.Error(e.localizedMessage ?: "Failed to update profile photo.", e)
+        }
+    }
+
+    override suspend fun sendPasswordResetEmail(email: String): Resource<Unit> =
+        withContext(dispatchers.io) {
+            if (!firebaseConfigChecker.isConfigured()) {
+                return@withContext Resource.Error(FirebaseConfigChecker.NOT_CONFIGURED_MESSAGE)
+            }
+            try {
+                firebaseAuth.get().sendPasswordResetEmail(email).await()
+                Resource.Success(Unit)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Resource.Error(e.localizedMessage ?: "Failed to send password reset email.", e)
+            }
+        }
+
+    override suspend fun deleteAccount(password: String): Resource<Unit> =
+        withContext(dispatchers.io) {
+            if (!firebaseConfigChecker.isConfigured()) {
+                return@withContext Resource.Error(FirebaseConfigChecker.NOT_CONFIGURED_MESSAGE)
+            }
+            val auth = firebaseAuth.get()
+            val firebaseUser = auth.currentUser
+                ?: return@withContext Resource.Error("No signed-in user found.")
+            val email = firebaseUser.email
+                ?: return@withContext Resource.Error("Account email is unavailable.")
+            val uid = firebaseUser.uid
+
+            try {
+                // Re-authenticate first so Firebase permits permanent account deletion.
+                val credential = EmailAuthProvider.getCredential(email, password)
+                firebaseUser.reauthenticate(credential).await()
+
+                val db = firestore.get()
+                val userAttempts = db.collection(FirestoreConstants.ATTEMPTS_COLLECTION)
+                    .whereEqualTo(FirestoreConstants.FIELD_USER_ID, uid)
+                    .get()
+                    .await()
+                val userReports = db.collection(FirestoreConstants.QUESTION_REPORTS_COLLECTION)
+                    .whereEqualTo(FirestoreConstants.FIELD_USER_ID, uid)
+                    .get()
+                    .await()
+
+                // Delete Firestore user data while still authenticated.
+                val batch = db.batch()
+                userAttempts.documents.forEach { batch.delete(it.reference) }
+                userReports.documents.forEach { batch.delete(it.reference) }
+                batch.delete(db.collection(FirestoreConstants.USERS_COLLECTION).document(uid))
+                batch.commit().await()
+
+                // Permanently delete Firebase Auth user record.
+                firebaseUser.delete().await()
+                Resource.Success(Unit)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Resource.Error(
+                    e.localizedMessage ?: "Failed to delete account. Please verify your password.",
+                    e
+                )
             }
         }
 

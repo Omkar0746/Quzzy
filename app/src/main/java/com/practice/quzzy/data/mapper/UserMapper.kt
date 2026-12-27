@@ -11,6 +11,7 @@ fun UserDto.toDomain(): User = User(
     mobileNumber = mobileNumber,
     role = UserRole.fromValue(role),
     adminId = adminId,
+    photoBase64 = photoBase64,
     createdAt = createdAt
 )
 
@@ -21,5 +22,6 @@ fun User.toDto(): UserDto = UserDto(
     mobileNumber = mobileNumber,
     role = role.value,
     adminId = adminId,
+    photoBase64 = photoBase64,
     createdAt = createdAt
 )

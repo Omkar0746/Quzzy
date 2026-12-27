@@ -63,6 +63,27 @@ class AttemptRepositoryImpl @Inject constructor(
             }
         }
 
+    override suspend fun getAttemptById(attemptId: String): Resource<QuizAttempt> =
+        withContext(dispatchers.io) {
+            if (!firebaseConfigChecker.isConfigured()) {
+                return@withContext Resource.Error(FirebaseConfigChecker.NOT_CONFIGURED_MESSAGE)
+            }
+            try {
+                val snapshot = firestore.get()
+                    .collection(FirestoreConstants.ATTEMPTS_COLLECTION)
+                    .document(attemptId)
+                    .get()
+                    .await()
+                val attempt = snapshot.toObject(QuizAttemptDto::class.java)?.toDomain()
+                    ?: return@withContext Resource.Error("Attempt not found.")
+                Resource.Success(attempt)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Resource.Error(e.localizedMessage ?: "Failed to load attempt review.", e)
+            }
+        }
+
     override suspend fun hasUserAttemptedQuiz(
         userId: String,
         quizId: String

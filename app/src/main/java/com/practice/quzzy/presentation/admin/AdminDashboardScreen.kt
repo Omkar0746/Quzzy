@@ -3,6 +3,10 @@ package com.practice.quzzy.presentation.admin
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,22 +24,28 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.LockReset
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.QuestionAnswer
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -58,27 +68,45 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.practice.quzzy.core.common.ImageUtils
 import com.practice.quzzy.core.common.formatQuestionCount
 import com.practice.quzzy.core.common.formatTimestamp
+import com.practice.quzzy.domain.model.QuestionReport
 import com.practice.quzzy.domain.model.Quiz
 import com.practice.quzzy.domain.model.QuizAttempt
+import com.practice.quzzy.domain.model.ReportStatus
 import com.practice.quzzy.domain.model.User
+import com.practice.quzzy.presentation.components.DeleteAccountConfirmDialog
+import com.practice.quzzy.presentation.components.EditProfileDialog
+import com.practice.quzzy.presentation.components.LogoutConfirmDialog
+import com.practice.quzzy.presentation.components.PhotoSourcePickerDialog
+import com.practice.quzzy.presentation.components.ProfileAvatar
+import com.practice.quzzy.presentation.components.ProfileDetailRow
+import com.practice.quzzy.presentation.components.ProfileStatCard
+import com.practice.quzzy.presentation.components.ResetPasswordConfirmDialog
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdminDashboardScreen(
     currentUser: User?,
     uiState: AdminDashboardUiState,
+    isUpdatingProfile: Boolean,
+    profileFeedback: String?,
+    profileError: String?,
     onTabSelected: (AdminTab) -> Unit,
     onCreateQuizClick: () -> Unit,
     onEditQuizClick: (String) -> Unit,
@@ -88,6 +116,13 @@ fun AdminDashboardScreen(
     onRequestDeleteQuiz: (Quiz) -> Unit,
     onConfirmDeleteQuiz: () -> Unit,
     onDismissDeleteDialog: () -> Unit,
+    onAttemptClick: (String) -> Unit,
+    onToggleReportStatus: (QuestionReport) -> Unit,
+    onUpdateProfile: (name: String, mobileNumber: String, onSuccess: () -> Unit) -> Unit,
+    onUpdateProfilePhoto: (photoBase64: String?) -> Unit,
+    onSendPasswordReset: (onSuccess: () -> Unit) -> Unit,
+    onDeleteAccount: (password: String, onSuccess: () -> Unit) -> Unit,
+    onClearProfileFeedback: () -> Unit,
     onClearFeedback: () -> Unit,
     onSignOutClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -95,6 +130,46 @@ fun AdminDashboardScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
+
+    var showEditProfileDialog by remember { mutableStateOf(false) }
+    var showResetPasswordDialog by remember { mutableStateOf(false) }
+    var showPhotoSourceDialog by remember { mutableStateOf(false) }
+    var showLogoutConfirmDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview()
+    ) { bitmap ->
+        if (bitmap != null) {
+            coroutineScope.launch {
+                val encoded = withContext(Dispatchers.IO) {
+                    ImageUtils.encodeBitmapToBase64(bitmap)
+                }
+                if (encoded != null) {
+                    onUpdateProfilePhoto(encoded)
+                } else {
+                    snackbarHostState.showSnackbar("Could not process captured photo.")
+                }
+            }
+        }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val encoded = withContext(Dispatchers.IO) {
+                    ImageUtils.encodeUriToBase64(context, uri)
+                }
+                if (encoded != null) {
+                    onUpdateProfilePhoto(encoded)
+                } else {
+                    snackbarHostState.showSnackbar("Could not read selected image.")
+                }
+            }
+        }
+    }
 
     fun copyToClipboard(label: String, value: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -112,6 +187,18 @@ fun AdminDashboardScreen(
         }
     }
 
+    LaunchedEffect(profileFeedback, profileError) {
+        val text = if (!showEditProfileDialog && !showDeleteAccountDialog) {
+            profileError ?: profileFeedback
+        } else {
+            null
+        }
+        if (text != null) {
+            snackbarHostState.showSnackbar(text)
+            onClearProfileFeedback()
+        }
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -123,6 +210,7 @@ fun AdminDashboardScreen(
                             text = when (uiState.selectedTab) {
                                 AdminTab.QUIZZES -> "Admin Dashboard"
                                 AdminTab.RESULTS -> "Quiz Results"
+                                AdminTab.REPORTS -> "Question Reports"
                                 AdminTab.PROFILE -> "Admin Profile"
                             }
                         )
@@ -134,7 +222,7 @@ fun AdminDashboardScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onSignOutClick) {
+                    IconButton(onClick = { showLogoutConfirmDialog = true }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Logout,
                             contentDescription = "Sign out"
@@ -167,6 +255,24 @@ fun AdminDashboardScreen(
                     label = { Text("Results") }
                 )
                 NavigationBarItem(
+                    selected = uiState.selectedTab == AdminTab.REPORTS,
+                    onClick = { onTabSelected(AdminTab.REPORTS) },
+                    icon = {
+                        BadgedBox(
+                            badge = {
+                                if (uiState.openReportCount > 0) {
+                                    Badge {
+                                        Text(uiState.openReportCount.toString())
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Default.Flag, contentDescription = null)
+                        }
+                    },
+                    label = { Text("Reports") }
+                )
+                NavigationBarItem(
                     selected = uiState.selectedTab == AdminTab.PROFILE,
                     onClick = { onTabSelected(AdminTab.PROFILE) },
                     icon = { Icon(Icons.Default.Person, contentDescription = null) },
@@ -194,13 +300,35 @@ fun AdminDashboardScreen(
 
                 AdminTab.RESULTS -> AdminResultsTab(
                     attempts = uiState.attempts,
-                    isLoading = uiState.isLoadingAttempts
+                    isLoading = uiState.isLoadingAttempts,
+                    onAttemptClick = onAttemptClick
+                )
+
+                AdminTab.REPORTS -> AdminReportsTab(
+                    reports = uiState.reports,
+                    isLoading = uiState.isLoadingReports,
+                    onToggleReportStatus = onToggleReportStatus
                 )
 
                 AdminTab.PROFILE -> AdminProfileTab(
                     user = currentUser,
+                    totalQuizzes = uiState.quizzes.size,
+                    publishedQuizzes = uiState.quizzes.count { it.isPublished },
+                    totalAttempts = uiState.attempts.size,
+                    isUpdatingProfile = isUpdatingProfile,
+                    onPickPhotoClick = { showPhotoSourceDialog = true },
+                    onRemovePhotoClick = { onUpdateProfilePhoto(null) },
+                    onEditProfileClick = {
+                        onClearProfileFeedback()
+                        showEditProfileDialog = true
+                    },
+                    onResetPasswordClick = { showResetPasswordDialog = true },
                     onCopyAdminId = { adminId -> copyToClipboard("Admin ID", adminId) },
-                    onSignOutClick = onSignOutClick
+                    onSignOutClick = { showLogoutConfirmDialog = true },
+                    onDeleteAccountClick = {
+                        onClearProfileFeedback()
+                        showDeleteAccountDialog = true
+                    }
                 )
             }
         }
@@ -225,20 +353,100 @@ fun AdminDashboardScreen(
             }
         )
     }
+
+    if (showEditProfileDialog && currentUser != null) {
+        EditProfileDialog(
+            initialName = currentUser.name,
+            initialMobile = currentUser.mobileNumber,
+            isSaving = isUpdatingProfile,
+            errorMessage = profileError,
+            onDismiss = {
+                onClearProfileFeedback()
+                showEditProfileDialog = false
+            },
+            onSave = { name, mobile ->
+                onUpdateProfile(name, mobile) {
+                    showEditProfileDialog = false
+                }
+            }
+        )
+    }
+
+    if (showResetPasswordDialog && currentUser != null) {
+        ResetPasswordConfirmDialog(
+            email = currentUser.email,
+            isSending = isUpdatingProfile,
+            onDismiss = { showResetPasswordDialog = false },
+            onConfirm = {
+                onSendPasswordReset {
+                    showResetPasswordDialog = false
+                }
+            }
+        )
+    }
+
+    if (showPhotoSourceDialog) {
+        PhotoSourcePickerDialog(
+            hasExistingPhoto = !currentUser?.photoBase64.isNullOrBlank(),
+            onTakePhotoClick = { cameraLauncher.launch(null) },
+            onPickFromGalleryClick = {
+                photoPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onRemovePhotoClick = { onUpdateProfilePhoto(null) },
+            onDismiss = { showPhotoSourceDialog = false }
+        )
+    }
+
+    if (showLogoutConfirmDialog) {
+        LogoutConfirmDialog(
+            onConfirm = {
+                showLogoutConfirmDialog = false
+                onSignOutClick()
+            },
+            onDismiss = { showLogoutConfirmDialog = false }
+        )
+    }
+
+    if (showDeleteAccountDialog) {
+        DeleteAccountConfirmDialog(
+            isDeleting = isUpdatingProfile,
+            errorMessage = profileError,
+            onConfirmDelete = { password ->
+                onDeleteAccount(password) {
+                    showDeleteAccountDialog = false
+                }
+            },
+            onDismiss = {
+                onClearProfileFeedback()
+                showDeleteAccountDialog = false
+            }
+        )
+    }
 }
 
 @Composable
 private fun AdminProfileTab(
     user: User?,
+    totalQuizzes: Int,
+    publishedQuizzes: Int,
+    totalAttempts: Int,
+    isUpdatingProfile: Boolean,
+    onPickPhotoClick: () -> Unit,
+    onRemovePhotoClick: () -> Unit,
+    onEditProfileClick: () -> Unit,
+    onResetPasswordClick: () -> Unit,
     onCopyAdminId: (String) -> Unit,
-    onSignOutClick: () -> Unit
+    onSignOutClick: () -> Unit,
+    onDeleteAccountClick: () -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -252,13 +460,23 @@ private fun AdminProfileTab(
                     .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Icon(
-                    imageVector = Icons.Default.AdminPanelSettings,
-                    contentDescription = "Admin",
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(56.dp)
+                ProfileAvatar(
+                    photoBase64 = user?.photoBase64,
+                    name = user?.name.orEmpty(),
+                    size = 92.dp,
+                    isUpdating = isUpdatingProfile,
+                    onEditPhotoClick = onPickPhotoClick
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                if (!user?.photoBase64.isNullOrBlank()) {
+                    TextButton(
+                        onClick = onRemovePhotoClick,
+                        enabled = !isUpdatingProfile
+                    ) {
+                        Text("Remove Photo", style = MaterialTheme.typography.labelSmall)
+                    }
+                } else {
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
                 Text(
                     text = user?.name.orEmpty().ifBlank { "Admin" },
                     style = MaterialTheme.typography.headlineSmall,
@@ -271,6 +489,27 @@ private fun AdminProfileTab(
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                 )
             }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ProfileStatCard(
+                label = "Quizzes",
+                value = totalQuizzes.toString(),
+                modifier = Modifier.weight(1f)
+            )
+            ProfileStatCard(
+                label = "Published",
+                value = publishedQuizzes.toString(),
+                modifier = Modifier.weight(1f)
+            )
+            ProfileStatCard(
+                label = "Attempts",
+                value = totalAttempts.toString(),
+                modifier = Modifier.weight(1f)
+            )
         }
 
         Card(
@@ -331,14 +570,29 @@ private fun AdminProfileTab(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = "Account Details",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Account Details",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    TextButton(onClick = onEditProfileClick) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Edit")
+                    }
+                }
                 ProfileDetailRow(
                     icon = Icons.Default.Person,
-                    label = "Full Name",
+                    label = "Full Name / Username",
                     value = user?.name.orEmpty().ifBlank { "—" }
                 )
                 ProfileDetailRow(
@@ -351,14 +605,29 @@ private fun AdminProfileTab(
                     label = "Mobile Number",
                     value = user?.mobileNumber.orEmpty().ifBlank { "Not provided" }
                 )
+                if ((user?.createdAt ?: 0L) > 0L) {
+                    ProfileDetailRow(
+                        icon = Icons.Default.CalendarMonth,
+                        label = "Member Since",
+                        value = formatTimestamp(user?.createdAt ?: 0L)
+                    )
+                }
             }
         }
 
         OutlinedButton(
+            onClick = onResetPasswordClick,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+        ) {
+            Icon(Icons.Default.LockReset, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Send Password Reset Email")
+        }
+
+        OutlinedButton(
             onClick = onSignOutClick,
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = MaterialTheme.colorScheme.error
-            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
@@ -367,37 +636,142 @@ private fun AdminProfileTab(
             Spacer(modifier = Modifier.width(8.dp))
             Text("Sign Out")
         }
+
+        OutlinedButton(
+            onClick = onDeleteAccountClick,
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = MaterialTheme.colorScheme.error
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+        ) {
+            Icon(Icons.Default.DeleteForever, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Delete Account")
+        }
     }
 }
 
 @Composable
-private fun ProfileDetailRow(
-    icon: ImageVector,
-    label: String,
-    value: String
+private fun AdminReportsTab(
+    reports: List<QuestionReport>,
+    isLoading: Boolean,
+    onToggleReportStatus: (QuestionReport) -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Column {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
-            )
+    when {
+        isLoading && reports.isEmpty() -> {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        }
+
+        reports.isEmpty() -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "No question reports received yet.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        else -> {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(reports, key = { it.id }) { report ->
+                    val isOpen = report.status == ReportStatus.OPEN
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = report.quizTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = if (isOpen) {
+                                        MaterialTheme.colorScheme.errorContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    }
+                                ) {
+                                    Text(
+                                        text = if (isOpen) "Open" else "Resolved",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isOpen) {
+                                            MaterialTheme.colorScheme.onErrorContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        },
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = "Q: ${report.questionText}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+
+                            AssistChip(
+                                onClick = {},
+                                label = { Text(report.reason) }
+                            )
+
+                            if (report.message.isNotBlank()) {
+                                Text(
+                                    text = report.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "From: ${report.userName.ifBlank { "User" }}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (report.createdAt > 0L) {
+                                        Text(
+                                            text = formatTimestamp(report.createdAt),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                TextButton(onClick = { onToggleReportStatus(report) }) {
+                                    Text(if (isOpen) "Mark Resolved" else "Reopen")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -622,7 +996,8 @@ private fun AdminQuizCard(
 @Composable
 private fun AdminResultsTab(
     attempts: List<QuizAttempt>,
-    isLoading: Boolean
+    isLoading: Boolean,
+    onAttemptClick: (String) -> Unit
 ) {
     when {
         isLoading && attempts.isEmpty() -> {
@@ -658,7 +1033,11 @@ private fun AdminResultsTab(
                     } else {
                         0
                     }
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onAttemptClick(attempt.id) }
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -682,18 +1061,32 @@ private fun AdminResultsTab(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
+                                Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "${attempt.score}/${attempt.totalQuestions}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
+                                    text = "Tap to review answers",
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
-                                Text(
-                                    text = "$percentage%",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = "${attempt.score}/${attempt.totalQuestions}",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "$percentage%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = "Review answers",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }

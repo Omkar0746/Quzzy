@@ -21,4 +21,10 @@ sealed class Screen(val route: String) {
         const val ARG_QUIZ_ID = "quizId"
         fun createRoute(quizId: String): String = "user/quiz/$quizId/play"
     }
+
+    // Shared routes (accessible by both Admin and User)
+    data object AttemptReview : Screen("review/attempt/{attemptId}") {
+        const val ARG_ATTEMPT_ID = "attemptId"
+        fun createRoute(attemptId: String): String = "review/attempt/$attemptId"
+    }
 }
