@@ -4,6 +4,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.practice.quzzy.core.common.DispatchersProvider
+import com.practice.quzzy.core.common.QuizCodeGenerator
 import com.practice.quzzy.core.common.Resource
 import com.practice.quzzy.core.constants.FirestoreConstants
 import com.practice.quzzy.core.firebase.FirebaseConfigChecker
@@ -60,6 +61,73 @@ class QuizRepositoryImpl @Inject constructor(
         awaitClose { registration.remove() }
     }
 
+    override fun observeQuizzesByAdminId(
+        adminId: String,
+        publishedOnly: Boolean
+    ): Flow<Resource<List<Quiz>>> = callbackFlow {
+        if (!firebaseConfigChecker.isConfigured()) {
+            trySend(Resource.Error(FirebaseConfigChecker.NOT_CONFIGURED_MESSAGE))
+            close()
+            return@callbackFlow
+        }
+
+        trySend(Resource.Loading)
+
+        val normalizedAdminId = adminId.trim().uppercase()
+        var query: Query = firestore.get()
+            .collection(FirestoreConstants.QUIZZES_COLLECTION)
+            .whereEqualTo(FirestoreConstants.FIELD_ADMIN_ID, normalizedAdminId)
+        if (publishedOnly) {
+            query = query.whereEqualTo(FirestoreConstants.FIELD_IS_PUBLISHED, true)
+        }
+        query = query.orderBy(FirestoreConstants.FIELD_CREATED_AT, Query.Direction.DESCENDING)
+
+        val registration = query.addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                trySend(
+                    Resource.Error(
+                        error.localizedMessage ?: "Failed to load quizzes for Admin ID.",
+                        error
+                    )
+                )
+                return@addSnapshotListener
+            }
+            val quizzes = snapshot?.toObjects(QuizDto::class.java)?.map { it.toDomain() }.orEmpty()
+            trySend(Resource.Success(quizzes))
+        }
+
+        awaitClose { registration.remove() }
+    }
+
+    override fun observeQuizzesByCreator(creatorUid: String): Flow<Resource<List<Quiz>>> =
+        callbackFlow {
+            if (!firebaseConfigChecker.isConfigured()) {
+                trySend(Resource.Error(FirebaseConfigChecker.NOT_CONFIGURED_MESSAGE))
+                close()
+                return@callbackFlow
+            }
+
+            trySend(Resource.Loading)
+
+            val registration = firestore.get()
+                .collection(FirestoreConstants.QUIZZES_COLLECTION)
+                .whereEqualTo(FirestoreConstants.FIELD_CREATED_BY, creatorUid)
+                .orderBy(FirestoreConstants.FIELD_CREATED_AT, Query.Direction.DESCENDING)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        trySend(
+                            Resource.Error(error.localizedMessage ?: "Failed to load quizzes.", error)
+                        )
+                        return@addSnapshotListener
+                    }
+                    val quizzes =
+                        snapshot?.toObjects(QuizDto::class.java)?.map { it.toDomain() }.orEmpty()
+                    trySend(Resource.Success(quizzes))
+                }
+
+            awaitClose { registration.remove() }
+        }
+
     override suspend fun getQuizById(quizId: String): Resource<Quiz> = withContext(dispatchers.io) {
         if (!firebaseConfigChecker.isConfigured()) {
             return@withContext Resource.Error(FirebaseConfigChecker.NOT_CONFIGURED_MESSAGE)
@@ -88,8 +156,15 @@ class QuizRepositoryImpl @Inject constructor(
             val docRef = firestore.get()
                 .collection(FirestoreConstants.QUIZZES_COLLECTION)
                 .document()
+            val generatedQuizCode = if (quiz.quizCode.isNotBlank()) {
+                quiz.quizCode.trim().uppercase()
+            } else {
+                QuizCodeGenerator.generate()
+            }
             val dto = quiz.copy(
                 id = docRef.id,
+                quizCode = generatedQuizCode,
+                adminId = quiz.adminId.trim().uppercase(),
                 createdAt = if (quiz.createdAt > 0L) quiz.createdAt else System.currentTimeMillis()
             ).toDto()
             docRef.set(dto).await()
@@ -106,11 +181,25 @@ class QuizRepositoryImpl @Inject constructor(
             return@withContext Resource.Error(FirebaseConfigChecker.NOT_CONFIGURED_MESSAGE)
         }
         try {
-            firestore.get()
+            val docRef = firestore.get()
                 .collection(FirestoreConstants.QUIZZES_COLLECTION)
                 .document(quiz.id)
-                .set(quiz.toDto())
-                .await()
+            val existingQuizCode = if (quiz.quizCode.isNotBlank()) {
+                quiz.quizCode.trim().uppercase()
+            } else {
+                val snapshot = docRef.get().await()
+                snapshot.getString(FirestoreConstants.FIELD_QUIZ_CODE)
+                    ?.takeIf { it.isNotBlank() }
+                    ?.trim()
+                    ?.uppercase()
+                    ?: QuizCodeGenerator.generate()
+            }
+            docRef.set(
+                quiz.copy(
+                    quizCode = existingQuizCode,
+                    adminId = quiz.adminId.trim().uppercase()
+                ).toDto()
+            ).await()
             Resource.Success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -118,6 +207,26 @@ class QuizRepositoryImpl @Inject constructor(
             Resource.Error(e.localizedMessage ?: "Failed to update quiz.", e)
         }
     }
+
+    override suspend fun ensureQuizCode(quizId: String): Resource<String> =
+        withContext(dispatchers.io) {
+            if (!firebaseConfigChecker.isConfigured()) {
+                return@withContext Resource.Error(FirebaseConfigChecker.NOT_CONFIGURED_MESSAGE)
+            }
+            try {
+                val newCode = QuizCodeGenerator.generate()
+                firestore.get()
+                    .collection(FirestoreConstants.QUIZZES_COLLECTION)
+                    .document(quizId)
+                    .update(FirestoreConstants.FIELD_QUIZ_CODE, newCode)
+                    .await()
+                Resource.Success(newCode)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Resource.Error(e.localizedMessage ?: "Failed to generate Quiz ID.", e)
+            }
+        }
 
     override suspend fun deleteQuiz(quizId: String): Resource<Unit> = withContext(dispatchers.io) {
         if (!firebaseConfigChecker.isConfigured()) {

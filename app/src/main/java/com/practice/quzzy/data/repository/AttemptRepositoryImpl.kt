@@ -34,21 +34,62 @@ class AttemptRepositoryImpl @Inject constructor(
                 return@withContext Resource.Error(FirebaseConfigChecker.NOT_CONFIGURED_MESSAGE)
             }
             try {
+                // Deterministic ID guarantees one-time-only submission at Firestore rule level.
+                val docId = attemptDocId(attempt.userId, attempt.quizId)
                 val docRef = firestore.get()
                     .collection(FirestoreConstants.ATTEMPTS_COLLECTION)
-                    .document()
+                    .document(docId)
+
+                val alreadyExists = docRef.get().await().exists()
+                if (alreadyExists) {
+                    return@withContext Resource.Error(ONE_TIME_ONLY_MESSAGE)
+                }
+
                 val dto = attempt.copy(
-                    id = docRef.id,
-                    submittedAt = if (attempt.submittedAt > 0L) attempt.submittedAt else System.currentTimeMillis()
+                    id = docId,
+                    adminId = attempt.adminId.trim().uppercase(),
+                    submittedAt = if (attempt.submittedAt > 0L) {
+                        attempt.submittedAt
+                    } else {
+                        System.currentTimeMillis()
+                    }
                 ).toDto()
                 docRef.set(dto).await()
-                Resource.Success(docRef.id)
+                Resource.Success(docId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Resource.Error(e.localizedMessage ?: "Failed to submit quiz attempt.", e)
             }
         }
+
+    override suspend fun hasUserAttemptedQuiz(
+        userId: String,
+        quizId: String
+    ): Resource<Boolean> = withContext(dispatchers.io) {
+        if (!firebaseConfigChecker.isConfigured()) {
+            return@withContext Resource.Success(false)
+        }
+        try {
+            val collection = firestore.get().collection(FirestoreConstants.ATTEMPTS_COLLECTION)
+            val deterministicDoc = collection.document(attemptDocId(userId, quizId)).get().await()
+            if (deterministicDoc.exists()) {
+                return@withContext Resource.Success(true)
+            }
+            // Fallback check for any legacy attempt docs created with random IDs.
+            val legacyMatch = collection
+                .whereEqualTo(FirestoreConstants.FIELD_USER_ID, userId)
+                .whereEqualTo(FirestoreConstants.FIELD_QUIZ_ID, quizId)
+                .limit(1)
+                .get()
+                .await()
+            Resource.Success(!legacyMatch.isEmpty)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Resource.Error(e.localizedMessage ?: "Failed to verify quiz attempt status.", e)
+        }
+    }
 
     override fun observeUserAttempts(userId: String): Flow<Resource<List<QuizAttempt>>> =
         callbackFlow {
@@ -67,6 +108,34 @@ class AttemptRepositoryImpl @Inject constructor(
                 .addSnapshotListener { snapshot, error ->
                     if (error != null) {
                         trySend(Resource.Error(error.localizedMessage ?: "Failed to load attempts.", error))
+                        return@addSnapshotListener
+                    }
+                    val attempts = snapshot?.toObjects(QuizAttemptDto::class.java)
+                        ?.map { it.toDomain() }
+                        .orEmpty()
+                    trySend(Resource.Success(attempts))
+                }
+
+            awaitClose { registration.remove() }
+        }
+
+    override fun observeAttemptsByAdminId(adminId: String): Flow<Resource<List<QuizAttempt>>> =
+        callbackFlow {
+            if (!firebaseConfigChecker.isConfigured()) {
+                trySend(Resource.Error(FirebaseConfigChecker.NOT_CONFIGURED_MESSAGE))
+                close()
+                return@callbackFlow
+            }
+
+            trySend(Resource.Loading)
+
+            val registration = firestore.get()
+                .collection(FirestoreConstants.ATTEMPTS_COLLECTION)
+                .whereEqualTo(FirestoreConstants.FIELD_ADMIN_ID, adminId.trim().uppercase())
+                .orderBy(FirestoreConstants.FIELD_SUBMITTED_AT, Query.Direction.DESCENDING)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        trySend(Resource.Error(error.localizedMessage ?: "Failed to load results.", error))
                         return@addSnapshotListener
                     }
                     val attempts = snapshot?.toObjects(QuizAttemptDto::class.java)
@@ -102,5 +171,12 @@ class AttemptRepositoryImpl @Inject constructor(
             }
 
         awaitClose { registration.remove() }
+    }
+
+    private companion object {
+        const val ONE_TIME_ONLY_MESSAGE =
+            "You have already completed this quiz. Each quiz can only be attempted once."
+
+        fun attemptDocId(userId: String, quizId: String): String = "${userId}_${quizId}"
     }
 }

@@ -5,6 +5,7 @@ import com.practice.quzzy.domain.model.Quiz
 
 fun QuizDto.toDomain(): Quiz = Quiz(
     id = id,
+    quizCode = quizCode,
     title = title,
     description = description,
     category = category,
@@ -18,6 +19,7 @@ fun QuizDto.toDomain(): Quiz = Quiz(
 
 fun Quiz.toDto(): QuizDto = QuizDto(
     id = id,
+    quizCode = quizCode,
     title = title,
     description = description,
     category = category,

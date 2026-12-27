@@ -7,6 +7,7 @@ import com.practice.quzzy.core.common.Resource
 import com.practice.quzzy.domain.model.Question
 import com.practice.quzzy.domain.model.Quiz
 import com.practice.quzzy.domain.model.QuizAttempt
+import com.practice.quzzy.domain.usecase.attempt.CheckQuizAttemptedUseCase
 import com.practice.quzzy.domain.usecase.attempt.SubmitQuizAttemptUseCase
 import com.practice.quzzy.domain.usecase.quiz.GetQuizByIdUseCase
 import com.practice.quzzy.domain.usecase.quiz.ObserveQuizQuestionsUseCase
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.seconds
 
 data class QuizPlayerUiState(
     val quiz: Quiz? = null,
@@ -29,6 +31,7 @@ data class QuizPlayerUiState(
     val remainingSeconds: Int = 0,
     val isLoading: Boolean = true,
     val isSubmitting: Boolean = false,
+    val alreadyAttempted: Boolean = false,
     val showSubmitConfirmDialog: Boolean = false,
     val submittedAttempt: QuizAttempt? = null,
     val saveWarning: String? = null,
@@ -49,6 +52,7 @@ class QuizPlayerViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val getQuizByIdUseCase: GetQuizByIdUseCase,
     private val observeQuizQuestionsUseCase: ObserveQuizQuestionsUseCase,
+    private val checkQuizAttemptedUseCase: CheckQuizAttemptedUseCase,
     private val submitQuizAttemptUseCase: SubmitQuizAttemptUseCase
 ) : ViewModel() {
 
@@ -60,19 +64,28 @@ class QuizPlayerViewModel @Inject constructor(
     private var timerJob: Job? = null
     private var currentUserId: String = ""
     private var currentUserName: String = ""
-
-    init {
-        loadQuizAndQuestions()
-    }
+    private var startedForUserId: String? = null
 
     fun bindUser(userId: String, userName: String) {
         currentUserId = userId
         currentUserName = userName
+        if (userId.isNotBlank() && startedForUserId != userId) {
+            startedForUserId = userId
+            loadQuizAndQuestions(userId)
+        }
     }
 
-    private fun loadQuizAndQuestions() {
+    private fun loadQuizAndQuestions(userId: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, alreadyAttempted = false) }
+
+            val attemptCheck = checkQuizAttemptedUseCase(userId, quizId)
+            if (attemptCheck is Resource.Success && attemptCheck.data) {
+                _uiState.update {
+                    it.copy(isLoading = false, alreadyAttempted = true)
+                }
+                return@launch
+            }
 
             val quizResult = getQuizByIdUseCase(quizId)
             if (quizResult is Resource.Error) {
@@ -121,7 +134,7 @@ class QuizPlayerViewModel @Inject constructor(
         timerJob?.cancel()
         timerJob = viewModelScope.launch {
             while (_uiState.value.remainingSeconds > 0 && _uiState.value.submittedAttempt == null) {
-                delay(1_000L)
+                delay(1.seconds)
                 _uiState.update { state ->
                     state.copy(remainingSeconds = (state.remainingSeconds - 1).coerceAtLeast(0))
                 }
@@ -174,7 +187,7 @@ class QuizPlayerViewModel @Inject constructor(
 
     fun submitQuiz() {
         val state = _uiState.value
-        if (state.isSubmitting || state.submittedAttempt != null) return
+        if (state.isSubmitting || state.submittedAttempt != null || state.alreadyAttempted) return
         val quiz = state.quiz ?: return
 
         timerJob?.cancel()
@@ -187,6 +200,7 @@ class QuizPlayerViewModel @Inject constructor(
         val attempt = QuizAttempt(
             quizId = quiz.id,
             quizTitle = quiz.title,
+            adminId = quiz.adminId,
             userId = currentUserId,
             userName = currentUserName,
             score = score,
@@ -207,7 +221,7 @@ class QuizPlayerViewModel @Inject constructor(
                     it.copy(
                         isSubmitting = false,
                         submittedAttempt = attempt,
-                        saveWarning = "Result calculated, but could not sync to server: ${result.message}"
+                        saveWarning = result.message
                     )
                 }
 

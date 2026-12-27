@@ -121,6 +121,13 @@ fun QuzzyNavHost(
         composable(Screen.AdminDashboard.route) {
             val adminViewModel: AdminDashboardViewModel = hiltViewModel()
             val adminState by adminViewModel.uiState.collectAsStateWithLifecycle()
+            val adminUid = authState.currentUser?.id.orEmpty()
+            val adminCode = authState.currentUser?.adminId.orEmpty()
+
+            LaunchedEffect(adminUid, adminCode) {
+                adminViewModel.bindAdmin(creatorUid = adminUid, adminId = adminCode)
+            }
+
             AdminDashboardScreen(
                 currentUser = authState.currentUser,
                 uiState = adminState,
@@ -134,6 +141,7 @@ fun QuzzyNavHost(
                 onManageQuestionsClick = { quizId ->
                     navController.navigate(Screen.ManageQuestions.createRoute(quizId))
                 },
+                onGenerateQuizCode = adminViewModel::generateQuizCode,
                 onTogglePublishQuiz = adminViewModel::togglePublishQuiz,
                 onRequestDeleteQuiz = adminViewModel::requestDeleteQuiz,
                 onConfirmDeleteQuiz = adminViewModel::confirmDeleteQuiz,
@@ -210,7 +218,16 @@ fun QuzzyNavHost(
                 currentUser = authState.currentUser,
                 uiState = userState,
                 onTabSelected = userViewModel::onTabSelected,
-                onStartQuizClick = { quizId ->
+                onAdminIdInputChanged = userViewModel::onAdminIdInputChanged,
+                onSearchByAdminIdClick = userViewModel::searchQuizzesByAdminId,
+                onClearAdminSearch = userViewModel::clearAdminSearch,
+                onQuizStartRequested = userViewModel::onQuizStartRequested,
+                onQuizCodeInputChanged = userViewModel::onQuizCodeInputChanged,
+                onVerifyAndStartQuiz = userViewModel::verifyAndStartQuiz,
+                onDismissQuizCodeDialog = userViewModel::dismissQuizCodeDialog,
+                onDismissAlreadyAttemptedDialog = userViewModel::dismissAlreadyAttemptedDialog,
+                onQuizUnlocked = { quizId ->
+                    userViewModel.consumeUnlockedQuiz()
                     navController.navigate(Screen.QuizPlayer.createRoute(quizId))
                 },
                 onSignOutClick = authViewModel::signOut

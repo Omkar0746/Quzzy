@@ -16,3 +16,6 @@ fun formatTimer(totalSeconds: Int): String {
     val seconds = safeSeconds % 60
     return String.format(Locale.US, "%02d:%02d", minutes, seconds)
 }
+
+fun formatQuestionCount(count: Int): String =
+    if (count == 1) "1 question" else "$count questions"

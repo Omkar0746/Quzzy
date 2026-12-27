@@ -7,6 +7,7 @@ import com.practice.quzzy.core.constants.FirestoreConstants
 data class QuizDto(
     @DocumentId
     val id: String = "",
+    val quizCode: String = "",
     val title: String = "",
     val description: String = "",
     val category: String = "",

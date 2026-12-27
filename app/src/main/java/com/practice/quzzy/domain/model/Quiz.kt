@@ -2,6 +2,7 @@ package com.practice.quzzy.domain.model
 
 data class Quiz(
     val id: String = "",
+    val quizCode: String = "",
     val title: String,
     val description: String,
     val category: String,

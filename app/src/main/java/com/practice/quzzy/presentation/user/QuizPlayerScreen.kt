@@ -134,6 +134,21 @@ fun QuizPlayerScreen(
                 }
             }
 
+            uiState.alreadyAttempted -> {
+                AlertDialog(
+                    onDismissRequest = onFinishClick,
+                    title = { Text("One Attempt Only") },
+                    text = {
+                        Text("You have already completed this quiz. Each quiz can only be attempted once.")
+                    },
+                    confirmButton = {
+                        Button(onClick = onFinishClick) {
+                            Text("Back to Quizzes")
+                        }
+                    }
+                )
+            }
+
             uiState.errorMessage != null -> {
                 Column(
                     modifier = Modifier

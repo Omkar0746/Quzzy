@@ -8,6 +8,7 @@ import com.practice.quzzy.domain.model.Question
 import com.practice.quzzy.domain.model.Quiz
 import com.practice.quzzy.domain.usecase.quiz.AddQuestionUseCase
 import com.practice.quzzy.domain.usecase.quiz.DeleteQuestionUseCase
+import com.practice.quzzy.domain.usecase.quiz.EnsureQuizCodeUseCase
 import com.practice.quzzy.domain.usecase.quiz.GetQuizByIdUseCase
 import com.practice.quzzy.domain.usecase.quiz.ObserveQuizQuestionsUseCase
 import com.practice.quzzy.domain.usecase.quiz.UpdateQuizUseCase
@@ -36,6 +37,7 @@ data class ManageQuestionsUiState(
 class ManageQuestionsViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val getQuizByIdUseCase: GetQuizByIdUseCase,
+    private val ensureQuizCodeUseCase: EnsureQuizCodeUseCase,
     private val observeQuizQuestionsUseCase: ObserveQuizQuestionsUseCase,
     private val addQuestionUseCase: AddQuestionUseCase,
     private val deleteQuestionUseCase: DeleteQuestionUseCase,
@@ -55,7 +57,17 @@ class ManageQuestionsViewModel @Inject constructor(
     private fun loadQuiz() {
         viewModelScope.launch {
             when (val result = getQuizByIdUseCase(quizId)) {
-                is Resource.Success -> _uiState.update { it.copy(quiz = result.data) }
+                is Resource.Success -> {
+                    var loadedQuiz = result.data
+                    if (loadedQuiz.quizCode.isBlank()) {
+                        val ensured = ensureQuizCodeUseCase(loadedQuiz.id)
+                        if (ensured is Resource.Success) {
+                            loadedQuiz = loadedQuiz.copy(quizCode = ensured.data)
+                        }
+                    }
+                    _uiState.update { it.copy(quiz = loadedQuiz) }
+                }
+
                 is Resource.Error -> _uiState.update { it.copy(errorMessage = result.message) }
                 Resource.Loading -> Unit
             }

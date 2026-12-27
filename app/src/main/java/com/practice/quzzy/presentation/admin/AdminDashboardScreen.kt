@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.QuestionAnswer
@@ -50,6 +51,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,10 +62,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.practice.quzzy.core.common.formatQuestionCount
 import com.practice.quzzy.core.common.formatTimestamp
 import com.practice.quzzy.domain.model.Quiz
 import com.practice.quzzy.domain.model.QuizAttempt
@@ -79,6 +83,7 @@ fun AdminDashboardScreen(
     onCreateQuizClick: () -> Unit,
     onEditQuizClick: (String) -> Unit,
     onManageQuestionsClick: (String) -> Unit,
+    onGenerateQuizCode: (Quiz) -> Unit,
     onTogglePublishQuiz: (Quiz) -> Unit,
     onRequestDeleteQuiz: (Quiz) -> Unit,
     onConfirmDeleteQuiz: () -> Unit,
@@ -90,6 +95,14 @@ fun AdminDashboardScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
+
+    fun copyToClipboard(label: String, value: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
+        coroutineScope.launch {
+            snackbarHostState.showSnackbar("$label copied: $value")
+        }
+    }
 
     LaunchedEffect(uiState.message, uiState.errorMessage) {
         val text = uiState.errorMessage ?: uiState.message
@@ -173,6 +186,8 @@ fun AdminDashboardScreen(
                     isLoading = uiState.isLoadingQuizzes,
                     onEditQuizClick = onEditQuizClick,
                     onManageQuestionsClick = onManageQuestionsClick,
+                    onCopyQuizCode = { code -> copyToClipboard("Quiz ID", code) },
+                    onGenerateQuizCode = onGenerateQuizCode,
                     onTogglePublishQuiz = onTogglePublishQuiz,
                     onRequestDeleteQuiz = onRequestDeleteQuiz
                 )
@@ -184,13 +199,7 @@ fun AdminDashboardScreen(
 
                 AdminTab.PROFILE -> AdminProfileTab(
                     user = currentUser,
-                    onCopyAdminId = { adminId ->
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("Admin ID", adminId))
-                        coroutineScope.launch {
-                            snackbarHostState.showSnackbar("Admin ID copied: $adminId")
-                        }
-                    },
+                    onCopyAdminId = { adminId -> copyToClipboard("Admin ID", adminId) },
                     onSignOutClick = onSignOutClick
                 )
             }
@@ -299,7 +308,7 @@ private fun AdminProfileTab(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "Share this ID with users so they can join your quizzes.",
+                            text = "Share this ID with users so they can find your quizzes.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -363,7 +372,7 @@ private fun AdminProfileTab(
 
 @Composable
 private fun ProfileDetailRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     value: String
 ) {
@@ -399,6 +408,8 @@ private fun AdminQuizzesTab(
     isLoading: Boolean,
     onEditQuizClick: (String) -> Unit,
     onManageQuestionsClick: (String) -> Unit,
+    onCopyQuizCode: (String) -> Unit,
+    onGenerateQuizCode: (Quiz) -> Unit,
     onTogglePublishQuiz: (Quiz) -> Unit,
     onRequestDeleteQuiz: (Quiz) -> Unit
 ) {
@@ -446,6 +457,8 @@ private fun AdminQuizzesTab(
                         quiz = quiz,
                         onEditClick = { onEditQuizClick(quiz.id) },
                         onManageQuestionsClick = { onManageQuestionsClick(quiz.id) },
+                        onCopyQuizCode = onCopyQuizCode,
+                        onGenerateQuizCode = { onGenerateQuizCode(quiz) },
                         onTogglePublish = { onTogglePublishQuiz(quiz) },
                         onDeleteClick = { onRequestDeleteQuiz(quiz) }
                     )
@@ -460,6 +473,8 @@ private fun AdminQuizCard(
     quiz: Quiz,
     onEditClick: () -> Unit,
     onManageQuestionsClick: () -> Unit,
+    onCopyQuizCode: (String) -> Unit,
+    onGenerateQuizCode: () -> Unit,
     onTogglePublish: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
@@ -498,10 +513,67 @@ private fun AdminQuizCard(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "${quiz.category} • ${quiz.durationMinutes} min • ${quiz.questionCount} questions",
+                text = "${quiz.category} • ${quiz.durationMinutes} min • ${formatQuestionCount(quiz.questionCount)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Key,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        if (quiz.quizCode.isNotBlank()) {
+                            Text(
+                                text = "Quiz ID: ${quiz.quizCode}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        } else {
+                            Text(
+                                text = "Quiz ID not assigned",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (quiz.quizCode.isNotBlank()) {
+                        IconButton(
+                            onClick = { onCopyQuizCode(quiz.quizCode) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = "Copy Quiz ID",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    } else {
+                        TextButton(onClick = onGenerateQuizCode) {
+                            Text("Generate")
+                        }
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(8.dp))
 
