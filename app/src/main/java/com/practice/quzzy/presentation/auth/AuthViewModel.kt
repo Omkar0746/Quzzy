@@ -88,6 +88,17 @@ class AuthViewModel @Inject constructor(
         _uiState.update { it.copy(errorMessage = null, successMessage = null) }
     }
 
+    fun clearMessagesForBackToLogin() {
+        _uiState.update {
+            it.copy(
+                password = "",
+                confirmPassword = "",
+                errorMessage = null,
+                successMessage = null
+            )
+        }
+    }
+
     fun clearProfileFeedback() {
         _uiState.update { it.copy(profileFeedback = null, profileError = null) }
     }

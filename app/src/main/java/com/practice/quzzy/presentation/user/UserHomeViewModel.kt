@@ -2,7 +2,9 @@ package com.practice.quzzy.presentation.user
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.practice.quzzy.core.common.AppPreferences
 import com.practice.quzzy.core.common.Resource
+import com.practice.quzzy.domain.model.ExamShift
 import com.practice.quzzy.domain.model.Quiz
 import com.practice.quzzy.domain.model.QuizAttempt
 import com.practice.quzzy.domain.usecase.attempt.CheckQuizAttemptedUseCase
@@ -24,6 +26,8 @@ data class UserHomeUiState(
     val selectedTab: UserTab = UserTab.QUIZZES,
     val adminIdInput: String = "",
     val activeAdminId: String? = null,
+    val recentAdminIds: List<String> = emptyList(),
+    val selectedCategory: String = "All",
     val quizzes: List<Quiz> = emptyList(),
     val attempts: List<QuizAttempt> = emptyList(),
     val attemptedQuizIds: Set<String> = emptySet(),
@@ -34,32 +38,59 @@ data class UserHomeUiState(
     // Quiz ID unlock dialog
     val quizPendingUnlock: Quiz? = null,
     val quizCodeInput: String = "",
+    val selectedShift: ExamShift = ExamShift.MORNING,
     val quizCodeError: String? = null,
     val isCheckingAttempt: Boolean = false,
     // One-time-only info popup
     val alreadyAttemptedQuizTitle: String? = null,
     // Navigation trigger once Quiz ID is verified
-    val unlockedQuizId: String? = null
-)
+    val unlockedQuizId: String? = null,
+    val unlockedShift: ExamShift = ExamShift.MORNING
+) {
+    val availableCategories: List<String>
+        get() {
+            val cats = quizzes.map { it.category.trim() }.filter { it.isNotBlank() }.distinct().sorted()
+            return if (cats.size > 1) listOf("All") + cats else emptyList()
+        }
+
+    val filteredQuizzes: List<Quiz>
+        get() = if (selectedCategory == "All") {
+            quizzes
+        } else {
+            quizzes.filter { it.category.equals(selectedCategory, ignoreCase = true) }
+        }
+}
 
 @HiltViewModel
 class UserHomeViewModel @Inject constructor(
     private val observeQuizzesByAdminIdUseCase: ObserveQuizzesByAdminIdUseCase,
     private val observeUserAttemptsUseCase: ObserveUserAttemptsUseCase,
     private val checkQuizAttemptedUseCase: CheckQuizAttemptedUseCase,
-    private val verifyQuizCodeUseCase: VerifyQuizCodeUseCase
+    private val verifyQuizCodeUseCase: VerifyQuizCodeUseCase,
+    private val appPreferences: AppPreferences
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(UserHomeUiState())
+    private val _uiState = MutableStateFlow(
+        UserHomeUiState(recentAdminIds = appPreferences.recentAdminIds.value)
+    )
     val uiState: StateFlow<UserHomeUiState> = _uiState.asStateFlow()
 
     private var quizzesJob: Job? = null
     private var attemptsJob: Job? = null
     private var observedUserId: String? = null
 
+    init {
+        viewModelScope.launch {
+            appPreferences.recentAdminIds.collect { recent ->
+                _uiState.update { it.copy(recentAdminIds = recent) }
+            }
+        }
+    }
+
     fun bindUser(userId: String) {
         if (userId.isBlank() || userId == observedUserId) return
         observedUserId = userId
+        appPreferences.bindUserForRecents(userId)
         attemptsJob?.cancel()
         attemptsJob = viewModelScope.launch {
             observeUserAttemptsUseCase(userId).collect { resource ->
@@ -92,6 +123,23 @@ class UserHomeViewModel @Inject constructor(
         _uiState.update { it.copy(adminIdInput = value.uppercase(), searchErrorMessage = null) }
     }
 
+    fun onCategorySelected(category: String) {
+        _uiState.update { it.copy(selectedCategory = category) }
+    }
+
+    fun searchWithAdminId(adminId: String) {
+        _uiState.update { it.copy(adminIdInput = adminId.trim().uppercase(), searchErrorMessage = null) }
+        searchQuizzesByAdminId()
+    }
+
+    fun removeRecentAdminId(adminId: String) {
+        appPreferences.removeRecentAdminId(adminId)
+    }
+
+    fun clearRecentAdminIds() {
+        appPreferences.clearRecentAdminIds()
+    }
+
     fun searchQuizzesByAdminId() {
         val normalized = _uiState.value.adminIdInput.trim().uppercase()
         if (normalized.isBlank()) {
@@ -99,11 +147,14 @@ class UserHomeViewModel @Inject constructor(
             return
         }
 
+        appPreferences.addRecentAdminId(normalized)
+
         quizzesJob?.cancel()
         _uiState.update {
             it.copy(
                 activeAdminId = normalized,
                 adminIdInput = normalized,
+                selectedCategory = "All",
                 isLoadingQuizzes = true,
                 searchErrorMessage = null,
                 quizzes = emptyList()
@@ -202,6 +253,10 @@ class UserHomeViewModel @Inject constructor(
         _uiState.update { it.copy(quizCodeInput = value.uppercase(), quizCodeError = null) }
     }
 
+    fun onShiftSelected(shift: ExamShift) {
+        _uiState.update { it.copy(selectedShift = shift) }
+    }
+
     fun verifyAndStartQuiz() {
         val state = _uiState.value
         val quiz = state.quizPendingUnlock ?: return
@@ -212,7 +267,8 @@ class UserHomeViewModel @Inject constructor(
                         quizPendingUnlock = null,
                         quizCodeInput = "",
                         quizCodeError = null,
-                        unlockedQuizId = quiz.id
+                        unlockedQuizId = quiz.id,
+                        unlockedShift = state.selectedShift
                     )
                 }
             }

@@ -5,5 +5,6 @@ data class QuestionResponseDto(
     val questionText: String = "",
     val options: List<String> = emptyList(),
     val correctOptionIndex: Int = 0,
-    val selectedOptionIndex: Int? = null
+    val selectedOptionIndex: Int? = null,
+    val questionImageBase64: String? = null
 )

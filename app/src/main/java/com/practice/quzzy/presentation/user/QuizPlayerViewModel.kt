@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.practice.quzzy.core.common.Resource
+import com.practice.quzzy.domain.model.ExamShift
 import com.practice.quzzy.domain.model.Question
 import com.practice.quzzy.domain.model.QuestionReport
 import com.practice.quzzy.domain.model.QuestionResponse
@@ -36,6 +37,9 @@ data class QuizPlayerUiState(
     val isSubmitting: Boolean = false,
     val alreadyAttempted: Boolean = false,
     val showSubmitConfirmDialog: Boolean = false,
+    val appSwitchCount: Int = 0,
+    val showAppSwitchWarningDialog: Boolean = false,
+    val autoSubmitReason: String? = null,
     val submittedAttempt: QuizAttempt? = null,
     val saveWarning: String? = null,
     val errorMessage: String? = null,
@@ -66,6 +70,7 @@ class QuizPlayerViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val quizId: String = checkNotNull(savedStateHandle.get<String>("quizId"))
+    private val assignedShift: ExamShift = ExamShift.fromName(savedStateHandle.get<String>("shift"))
 
     private val _uiState = MutableStateFlow(QuizPlayerUiState())
     val uiState: StateFlow<QuizPlayerUiState> = _uiState.asStateFlow()
@@ -181,6 +186,16 @@ class QuizPlayerViewModel @Inject constructor(
         }
     }
 
+    fun goToQuestion(index: Int) {
+        _uiState.update { state ->
+            if (index in state.questions.indices) {
+                state.copy(currentQuestionIndex = index)
+            } else {
+                state
+            }
+        }
+    }
+
     fun openReportCurrentQuestion() {
         val state = _uiState.value
         val current = state.currentQuestion ?: return
@@ -257,6 +272,39 @@ class QuizPlayerViewModel @Inject constructor(
         _uiState.update { it.copy(showSubmitConfirmDialog = false) }
     }
 
+    fun onAppBackgrounded() {
+        val state = _uiState.value
+        val isExamActive = !state.isLoading &&
+            !state.alreadyAttempted &&
+            state.errorMessage == null &&
+            state.submittedAttempt == null &&
+            !state.isSubmitting &&
+            state.questions.isNotEmpty()
+        if (!isExamActive) return
+
+        if (state.appSwitchCount == 0) {
+            _uiState.update {
+                it.copy(
+                    appSwitchCount = 1,
+                    showAppSwitchWarningDialog = true
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    appSwitchCount = state.appSwitchCount + 1,
+                    showAppSwitchWarningDialog = false,
+                    autoSubmitReason = "Your test was automatically submitted because you left or switched apps again during the exam."
+                )
+            }
+            submitQuiz()
+        }
+    }
+
+    fun dismissAppSwitchWarning() {
+        _uiState.update { it.copy(showAppSwitchWarningDialog = false) }
+    }
+
     fun submitQuiz() {
         val state = _uiState.value
         if (state.isSubmitting || state.submittedAttempt != null || state.alreadyAttempted) return
@@ -271,7 +319,8 @@ class QuizPlayerViewModel @Inject constructor(
                 questionText = question.text,
                 options = question.options,
                 correctOptionIndex = question.correctOptionIndex,
-                selectedOptionIndex = state.selectedAnswers[question.id]
+                selectedOptionIndex = state.selectedAnswers[question.id],
+                questionImageBase64 = question.imageBase64
             )
         }
         val score = responses.count { it.isCorrect }
@@ -282,6 +331,7 @@ class QuizPlayerViewModel @Inject constructor(
             adminId = quiz.adminId,
             userId = currentUserId,
             userName = currentUserName,
+            shift = assignedShift.name,
             score = score,
             totalQuestions = state.questions.size,
             submittedAt = System.currentTimeMillis(),

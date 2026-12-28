@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.Flow
 interface AttemptRepository {
     suspend fun submitAttempt(attempt: QuizAttempt): Resource<String>
 
+    suspend fun updateAttemptShift(attemptId: String, shift: String): Resource<Unit>
+
     suspend fun getAttemptById(attemptId: String): Resource<QuizAttempt>
 
     suspend fun hasUserAttemptedQuiz(userId: String, quizId: String): Resource<Boolean>

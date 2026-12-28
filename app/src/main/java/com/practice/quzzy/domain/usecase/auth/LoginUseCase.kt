@@ -18,6 +18,9 @@ class LoginUseCase @Inject constructor(
         if (trimmedEmail.isBlank() || !EMAIL_REGEX.matches(trimmedEmail)) {
             return Resource.Error("Please enter a valid email address.")
         }
+        if (password.isEmpty()) {
+            return Resource.Error("Password is required.")
+        }
         if (password.length < MIN_PASSWORD_LENGTH) {
             return Resource.Error("Password must be at least $MIN_PASSWORD_LENGTH characters.")
         }

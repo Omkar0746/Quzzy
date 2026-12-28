@@ -7,6 +7,7 @@ data class Quiz(
     val description: String,
     val category: String,
     val durationMinutes: Int,
+    val passingScorePercent: Int = 50,
     val createdBy: String,
     val adminId: String = "",
     val questionCount: Int = 0,

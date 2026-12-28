@@ -1,7 +1,38 @@
 package com.practice.quzzy.presentation.user
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.WindowManager
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.TextToolbar
+import androidx.compose.ui.platform.TextToolbarStatus
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,18 +42,27 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.layout.ContentScale
+import com.practice.quzzy.core.common.ImageUtils
+import com.practice.quzzy.core.common.computePercentage
+import com.practice.quzzy.core.common.formatUnansweredCount
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -45,15 +85,25 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.practice.quzzy.core.common.formatTimer
 import com.practice.quzzy.domain.model.Question
 import com.practice.quzzy.domain.model.QuizAttempt
+import com.practice.quzzy.presentation.components.AnimatedScoreRing
+import com.practice.quzzy.presentation.components.CelebrationConfetti
+import com.practice.quzzy.presentation.components.GradientHeroCard
 import com.practice.quzzy.presentation.components.ReportQuestionDialog
+import com.practice.quzzy.presentation.components.shareText
+import com.practice.quzzy.ui.theme.quzzyExtras
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,6 +112,7 @@ fun QuizPlayerScreen(
     onSelectOption: (questionId: String, optionIndex: Int) -> Unit,
     onPreviousClick: () -> Unit,
     onNextClick: () -> Unit,
+    onGoToQuestion: (Int) -> Unit,
     onReportCurrentQuestion: () -> Unit,
     onReportResultQuestion: (index: Int, question: Question) -> Unit,
     onDismissReportDialog: () -> Unit,
@@ -70,10 +121,48 @@ fun QuizPlayerScreen(
     onRequestSubmit: () -> Unit,
     onConfirmSubmit: () -> Unit,
     onDismissSubmitDialog: () -> Unit,
+    onAppBackgrounded: () -> Unit,
+    onDismissAppSwitchWarning: () -> Unit,
     onFinishClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val isExamActive = !uiState.isLoading &&
+        !uiState.alreadyAttempted &&
+        uiState.errorMessage == null &&
+        uiState.submittedAttempt == null &&
+        uiState.questions.isNotEmpty()
+
+    // Screenshot, screen-record & Recents-thumbnail protection while exam is active
+    DisposableEffect(isExamActive, context) {
+        val window = context.findActivity()?.window
+        if (isExamActive) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    // App-switch proctoring: warn once on 1st switch, auto-submit on 2nd switch
+    DisposableEffect(lifecycleOwner, isExamActive) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && isExamActive) {
+                val isRotating = context.findActivity()?.isChangingConfigurations == true
+                if (!isRotating) {
+                    onAppBackgrounded()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     LaunchedEffect(uiState.reportMessage) {
         val msg = uiState.reportMessage ?: return@LaunchedEffect
@@ -88,15 +177,22 @@ fun QuizPlayerScreen(
             questions = uiState.questions,
             selectedAnswers = uiState.selectedAnswers,
             saveWarning = uiState.saveWarning,
+            autoSubmitReason = uiState.autoSubmitReason,
             snackbarHostState = snackbarHostState,
             onReportQuestion = onReportResultQuestion,
             onDoneClick = onFinishClick,
             modifier = modifier
         )
     } else {
+        CompositionLocalProvider(LocalTextToolbar provides NoOpTextToolbar) {
         Scaffold(
             modifier = modifier.fillMaxSize(),
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = {
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier.padding(bottom = 72.dp)
+                )
+            },
             topBar = {
                 TopAppBar(
                     title = { Text(uiState.quiz?.title ?: "Quiz") },
@@ -117,31 +213,56 @@ fun QuizPlayerScreen(
                                 )
                             }
                             val isLowTime = uiState.remainingSeconds <= 60
-                            Row(
-                                modifier = Modifier.padding(end = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            val pulseScale = if (isLowTime) {
+                                rememberInfiniteTransition(label = "timerPulse").animateFloat(
+                                    initialValue = 1f,
+                                    targetValue = 1.08f,
+                                    animationSpec = infiniteRepeatable(
+                                        tween(500, easing = FastOutSlowInEasing),
+                                        RepeatMode.Reverse
+                                    ),
+                                    label = "pulseScale"
+                                ).value
+                            } else {
+                                1f
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .padding(end = 12.dp)
+                                    .scale(pulseScale),
+                                shape = RoundedCornerShape(50),
+                                color = if (isLowTime) {
+                                    MaterialTheme.colorScheme.errorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                }
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Timer,
-                                    contentDescription = "Time remaining",
-                                    tint = if (isLowTime) {
-                                        MaterialTheme.colorScheme.error
-                                    } else {
-                                        MaterialTheme.colorScheme.primary
-                                    },
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = formatTimer(uiState.remainingSeconds),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isLowTime) {
-                                        MaterialTheme.colorScheme.error
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    }
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Timer,
+                                        contentDescription = "Time remaining",
+                                        tint = if (isLowTime) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.primary
+                                        },
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = formatTimer(uiState.remainingSeconds),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isLowTime) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -197,9 +318,8 @@ fun QuizPlayerScreen(
                 }
 
                 else -> {
-                    val question = uiState.currentQuestion ?: return@Scaffold
+                    if (uiState.currentQuestion == null) return@Scaffold
                     val progress = (uiState.currentQuestionIndex + 1f) / uiState.questions.size
-                    val selectedOption = uiState.selectedAnswers[question.id]
 
                     Column(
                         modifier = Modifier
@@ -209,12 +329,41 @@ fun QuizPlayerScreen(
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "Question ${uiState.currentQuestionIndex + 1} of ${uiState.questions.size}",
                                 style = MaterialTheme.typography.labelLarge
                             )
+                            val warned = uiState.appSwitchCount > 0
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (warned) {
+                                    MaterialTheme.colorScheme.errorContainer
+                                } else {
+                                    MaterialTheme.quzzyExtras.successContainer.copy(alpha = 0.7f)
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = if (warned) Icons.Rounded.WarningAmber else Icons.Rounded.Shield,
+                                        contentDescription = null,
+                                        tint = if (warned) MaterialTheme.colorScheme.error else MaterialTheme.quzzyExtras.success,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = if (warned) "Warning 1/1" else "Protected",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (warned) MaterialTheme.colorScheme.error else MaterialTheme.quzzyExtras.success
+                                    )
+                                }
+                            }
                             Text(
                                 text = "${uiState.selectedAnswers.size} answered",
                                 style = MaterialTheme.typography.labelMedium,
@@ -224,61 +373,171 @@ fun QuizPlayerScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         LinearProgressIndicator(
                             progress = { progress },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
                         )
+
+                        if (uiState.questions.size > 1) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                uiState.questions.forEachIndexed { index, q ->
+                                    val isCurrent = index == uiState.currentQuestionIndex
+                                    val isAnswered = q.id in uiState.selectedAnswers
+                                    Surface(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clickable { onGoToQuestion(index) },
+                                        shape = CircleShape,
+                                        color = when {
+                                            isCurrent -> MaterialTheme.colorScheme.primary
+                                            isAnswered -> MaterialTheme.colorScheme.primaryContainer
+                                            else -> MaterialTheme.colorScheme.surfaceVariant
+                                        },
+                                        border = if (isCurrent) {
+                                            BorderStroke(2.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.35f))
+                                        } else {
+                                            null
+                                        }
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = "${index + 1}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = when {
+                                                    isCurrent -> MaterialTheme.colorScheme.onPrimary
+                                                    isAnswered -> MaterialTheme.colorScheme.onPrimaryContainer
+                                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
 
                         Spacer(modifier = Modifier.height(20.dp))
 
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text(
-                                text = question.text,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                        AnimatedContent(
+                            targetState = uiState.currentQuestionIndex,
+                            transitionSpec = {
+                                val direction = if (targetState > initialState) 1 else -1
+                                (fadeIn(tween(220)) + slideInHorizontally(tween(260)) { direction * it / 4 }) togetherWith
+                                    (fadeOut(tween(160)) + slideOutHorizontally(tween(220)) { -direction * it / 4 })
+                            },
+                            label = "questionSlide",
+                            modifier = Modifier.weight(1f)
+                        ) { qIndex ->
+                            val activeQuestion = uiState.questions.getOrNull(qIndex) ?: return@AnimatedContent
+                            val activeSelected = uiState.selectedAnswers[activeQuestion.id]
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(
+                                    text = activeQuestion.text,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.SemiBold
+                                )
 
-                            Spacer(modifier = Modifier.height(8.dp))
+                                val questionBitmap = remember(activeQuestion.imageBase64) {
+                                    ImageUtils.decodeBase64ToImageBitmap(activeQuestion.imageBase64)
+                                }
+                                if (questionBitmap != null) {
+                                    Image(
+                                        bitmap = questionBitmap,
+                                        contentDescription = "Question ${qIndex + 1} image",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 220.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                                    )
+                                }
 
-                            question.options.forEachIndexed { index, option ->
-                                val isSelected = selectedOption == index
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onSelectOption(question.id, index) },
-                                    shape = MaterialTheme.shapes.medium,
-                                    border = BorderStroke(
-                                        width = if (isSelected) 2.dp else 1.dp,
-                                        color = if (isSelected) {
+                                Spacer(modifier = Modifier.height(6.dp))
+
+                                activeQuestion.options.forEachIndexed { index, option ->
+                                    val isSelected = activeSelected == index
+                                    val borderColor by animateColorAsState(
+                                        targetValue = if (isSelected) {
                                             MaterialTheme.colorScheme.primary
                                         } else {
                                             MaterialTheme.colorScheme.outlineVariant
-                                        }
-                                    ),
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                    } else {
-                                        MaterialTheme.colorScheme.surface
-                                    }
-                                ) {
-                                    Row(
+                                        },
+                                        animationSpec = tween(180),
+                                        label = "optionBorder"
+                                    )
+                                    val bgColor by animateColorAsState(
+                                        targetValue = if (isSelected) {
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surface
+                                        },
+                                        animationSpec = tween(180),
+                                        label = "optionBg"
+                                    )
+                                    val letter = ('A' + index).toString()
+                                    Surface(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 14.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                            .clickable { onSelectOption(activeQuestion.id, index) },
+                                        shape = RoundedCornerShape(16.dp),
+                                        border = BorderStroke(
+                                            width = if (isSelected) 2.dp else 1.dp,
+                                            color = borderColor
+                                        ),
+                                        color = bgColor
                                     ) {
-                                        RadioButton(
-                                            selected = isSelected,
-                                            onClick = { onSelectOption(question.id, index) }
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = option,
-                                            style = MaterialTheme.typography.bodyLarge
-                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Surface(
+                                                modifier = Modifier.size(30.dp),
+                                                shape = CircleShape,
+                                                color = if (isSelected) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceVariant
+                                                }
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Text(
+                                                        text = letter,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (isSelected) {
+                                                            MaterialTheme.colorScheme.onPrimary
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Text(
+                                                text = option,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            RadioButton(
+                                                selected = isSelected,
+                                                onClick = { onSelectOption(activeQuestion.id, index) }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -333,7 +592,7 @@ fun QuizPlayerScreen(
                 title = { Text("Submit Quiz?") },
                 text = {
                     Text(
-                        "You have ${uiState.unansweredCount} unanswered question(s). Submit anyway?"
+                        "You have ${formatUnansweredCount(uiState.unansweredCount)}. Submit anyway?"
                     )
                 },
                 confirmButton = {
@@ -348,6 +607,32 @@ fun QuizPlayerScreen(
                 }
             )
         }
+
+        if (uiState.showAppSwitchWarningDialog) {
+            AlertDialog(
+                onDismissRequest = onDismissAppSwitchWarning,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Rounded.WarningAmber,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(32.dp)
+                    )
+                },
+                title = { Text("Final Warning (1/1)") },
+                text = {
+                    Text(
+                        "Switching to another app is not allowed during this test. If you leave the app again, your test will be submitted automatically."
+                    )
+                },
+                confirmButton = {
+                    Button(onClick = onDismissAppSwitchWarning) {
+                        Text("Return to Test")
+                    }
+                }
+            )
+        }
+        } // end CompositionLocalProvider(LocalTextToolbar)
     }
 
     uiState.reportQuestionTarget?.let { target ->
@@ -369,23 +654,37 @@ private fun QuizResultScreen(
     questions: List<Question>,
     selectedAnswers: Map<String, Int>,
     saveWarning: String?,
+    autoSubmitReason: String?,
     snackbarHostState: SnackbarHostState,
     onReportQuestion: (index: Int, question: Question) -> Unit,
     onDoneClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val percentage = if (attempt.totalQuestions > 0) {
-        (attempt.score * 100) / attempt.totalQuestions
-    } else {
-        0
+    val context = LocalContext.current
+    val percentage = computePercentage(attempt.score, attempt.totalQuestions)
+    val headline = when {
+        percentage >= 90 -> "Champion!"
+        percentage >= 70 -> "Great Job!"
+        percentage >= 50 -> "Good Effort!"
+        else -> "Keep Practicing"
     }
-    val passed = percentage >= 50
+    val shareScoreText = "I scored ${attempt.score}/${attempt.totalQuestions} ($percentage%) on \"${attempt.quizTitle}\" in Quzzy!"
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(title = { Text("Quiz Result") })
+            TopAppBar(
+                title = { Text("Quiz Result") },
+                actions = {
+                    IconButton(onClick = { shareText(context, "My Quzzy Score", shareScoreText) }) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = "Share score"
+                        )
+                    }
+                }
+            )
         }
     ) { innerPadding ->
         LazyColumn(
@@ -396,37 +695,128 @@ private fun QuizResultScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (passed) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.errorContainer
+                val passed = percentage >= 50
+                if (passed) {
+                    GradientHeroCard {
+                        CelebrationConfetti(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(220.dp)
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.EmojiEvents,
+                                contentDescription = null,
+                                tint = Color(0xFFFDE047),
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = headline,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            AnimatedScoreRing(
+                                progress = percentage / 100f,
+                                centerText = "$percentage%",
+                                subLabel = "${attempt.score}/${attempt.totalQuestions}",
+                                size = 104.dp,
+                                strokeWidth = 9.dp
+                            )
                         }
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                    }
+                } else {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(24.dp),
+                        shadowElevation = 4.dp,
+                        color = Color.Transparent
                     ) {
-                        Text(
-                            text = if (passed) "Great Job!" else "Keep Practicing",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(
+                                    androidx.compose.ui.graphics.Brush.linearGradient(
+                                        listOf(Color(0xFFBE123C), Color(0xFFEA580C))
+                                    )
+                                )
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Flag,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFED7AA),
+                                    modifier = Modifier.size(34.dp)
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = headline,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                                Spacer(modifier = Modifier.height(14.dp))
+                                AnimatedScoreRing(
+                                    progress = percentage / 100f,
+                                    centerText = "$percentage%",
+                                    subLabel = "${attempt.score}/${attempt.totalQuestions}",
+                                    size = 104.dp,
+                                    strokeWidth = 9.dp,
+                                    trackColor = Color.White.copy(alpha = 0.25f),
+                                    arcColors = listOf(Color(0xFFFDE68A), Color(0xFFFFFFFF))
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (autoSubmitReason != null) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "${attempt.score} / ${attempt.totalQuestions}",
-                            style = MaterialTheme.typography.displaySmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "$percentage%",
-                            style = MaterialTheme.typography.titleMedium
-                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WarningAmber,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "Auto-Submitted",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                Text(
+                                    text = autoSubmitReason,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -464,7 +854,7 @@ private fun QuizResultScreen(
                                 },
                                 contentDescription = if (isCorrect) "Correct" else "Incorrect",
                                 tint = if (isCorrect) {
-                                    MaterialTheme.colorScheme.primary
+                                    MaterialTheme.quzzyExtras.success
                                 } else {
                                     MaterialTheme.colorScheme.error
                                 },
@@ -532,4 +922,22 @@ private fun QuizResultScreen(
             }
         }
     }
+}
+
+private object NoOpTextToolbar : TextToolbar {
+    override val status: TextToolbarStatus = TextToolbarStatus.Hidden
+    override fun hide() = Unit
+    override fun showMenu(
+        rect: Rect,
+        onCopyRequested: (() -> Unit)?,
+        onPasteRequested: (() -> Unit)?,
+        onCutRequested: (() -> Unit)?,
+        onSelectAllRequested: (() -> Unit)?
+    ) = Unit
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

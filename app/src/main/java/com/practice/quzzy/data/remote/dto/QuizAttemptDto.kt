@@ -10,6 +10,7 @@ data class QuizAttemptDto(
     val adminId: String = "",
     val userId: String = "",
     val userName: String = "",
+    val shift: String = "UNASSIGNED",
     val score: Int = 0,
     val totalQuestions: Int = 0,
     val submittedAt: Long = 0L,

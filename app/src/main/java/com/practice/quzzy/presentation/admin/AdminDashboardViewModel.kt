@@ -25,11 +25,27 @@ import javax.inject.Inject
 
 enum class AdminTab { QUIZZES, RESULTS, REPORTS, PROFILE }
 
+enum class QuizStatusFilter(val label: String) {
+    ALL("All"),
+    PUBLISHED("Published"),
+    DRAFT("Draft")
+}
+
+enum class ReportFilter(val label: String) {
+    ALL("All"),
+    OPEN("Open"),
+    RESOLVED("Resolved")
+}
+
 data class AdminDashboardUiState(
     val selectedTab: AdminTab = AdminTab.QUIZZES,
     val quizzes: List<Quiz> = emptyList(),
     val attempts: List<QuizAttempt> = emptyList(),
     val reports: List<QuestionReport> = emptyList(),
+    val quizSearchQuery: String = "",
+    val resultsSearchQuery: String = "",
+    val quizStatusFilter: QuizStatusFilter = QuizStatusFilter.ALL,
+    val reportFilter: ReportFilter = ReportFilter.ALL,
     val isLoadingQuizzes: Boolean = false,
     val isLoadingAttempts: Boolean = false,
     val isLoadingReports: Boolean = false,
@@ -38,6 +54,49 @@ data class AdminDashboardUiState(
     val errorMessage: String? = null
 ) {
     val openReportCount: Int get() = reports.count { it.status == ReportStatus.OPEN }
+
+    /** Excludes orphaned attempts left behind by quizzes deleted before cascade delete was added. */
+    val activeAttempts: List<QuizAttempt>
+        get() {
+            if (quizzes.isEmpty()) return emptyList()
+            val validQuizIds = quizzes.map { it.id }.toSet()
+            return attempts.filter { it.quizId in validQuizIds }
+        }
+
+    val filteredResultsQuizzes: List<Quiz>
+        get() {
+            val q = resultsSearchQuery.trim()
+            return quizzes.filter { quiz ->
+                q.isBlank() ||
+                    quiz.title.contains(q, ignoreCase = true) ||
+                    quiz.category.contains(q, ignoreCase = true) ||
+                    quiz.quizCode.contains(q, ignoreCase = true)
+            }
+        }
+
+    val filteredQuizzes: List<Quiz>
+        get() {
+            val q = quizSearchQuery.trim()
+            return quizzes.filter { quiz ->
+                val matchesStatus = when (quizStatusFilter) {
+                    QuizStatusFilter.ALL -> true
+                    QuizStatusFilter.PUBLISHED -> quiz.isPublished
+                    QuizStatusFilter.DRAFT -> !quiz.isPublished
+                }
+                val matchesQuery = q.isBlank() ||
+                    quiz.title.contains(q, ignoreCase = true) ||
+                    quiz.category.contains(q, ignoreCase = true) ||
+                    quiz.quizCode.contains(q, ignoreCase = true)
+                matchesStatus && matchesQuery
+            }
+        }
+
+    val filteredReports: List<QuestionReport>
+        get() = when (reportFilter) {
+            ReportFilter.ALL -> reports
+            ReportFilter.OPEN -> reports.filter { it.status == ReportStatus.OPEN }
+            ReportFilter.RESOLVED -> reports.filter { it.status == ReportStatus.RESOLVED }
+        }
 }
 
 @HiltViewModel
@@ -131,6 +190,22 @@ class AdminDashboardViewModel @Inject constructor(
 
     fun onTabSelected(tab: AdminTab) {
         _uiState.update { it.copy(selectedTab = tab) }
+    }
+
+    fun onQuizSearchQueryChanged(query: String) {
+        _uiState.update { it.copy(quizSearchQuery = query) }
+    }
+
+    fun onResultsSearchQueryChanged(query: String) {
+        _uiState.update { it.copy(resultsSearchQuery = query) }
+    }
+
+    fun onQuizStatusFilterSelected(filter: QuizStatusFilter) {
+        _uiState.update { it.copy(quizStatusFilter = filter) }
+    }
+
+    fun onReportFilterSelected(filter: ReportFilter) {
+        _uiState.update { it.copy(reportFilter = filter) }
     }
 
     fun toggleReportStatus(report: QuestionReport) {

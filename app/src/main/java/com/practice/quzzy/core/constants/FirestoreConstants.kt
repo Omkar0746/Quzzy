@@ -28,9 +28,11 @@ object FirestoreConstants {
     const val FIELD_CREATED_BY = "createdBy"
     const val FIELD_QUESTION_COUNT = "questionCount"
     const val FIELD_IS_PUBLISHED = "isPublished"
+    const val FIELD_PASSING_SCORE_PERCENT = "passingScorePercent"
 
     // Question fields
     const val FIELD_ORDER_INDEX = "orderIndex"
+    const val FIELD_IMAGE_BASE64 = "imageBase64"
 
     // Collections
     const val QUESTION_REPORTS_COLLECTION = "questionReports"
@@ -39,6 +41,7 @@ object FirestoreConstants {
     const val FIELD_USER_ID = "userId"
     const val FIELD_QUIZ_ID = "quizId"
     const val FIELD_SUBMITTED_AT = "submittedAt"
+    const val FIELD_SHIFT = "shift"
 
     // Report fields
     const val FIELD_STATUS = "status"

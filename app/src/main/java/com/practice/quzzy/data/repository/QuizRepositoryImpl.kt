@@ -235,14 +235,44 @@ class QuizRepositoryImpl @Inject constructor(
         try {
             val db = firestore.get()
             val quizRef = db.collection(FirestoreConstants.QUIZZES_COLLECTION).document(quizId)
+            val quizSnapshot = quizRef.get().await()
+            val adminId = quizSnapshot.getString(FirestoreConstants.FIELD_ADMIN_ID)
+                ?.trim()
+                ?.uppercase()
+                .orEmpty()
+
             val questions = quizRef.collection(FirestoreConstants.QUESTIONS_SUBCOLLECTION)
                 .get()
                 .await()
 
-            val batch = db.batch()
-            questions.documents.forEach { batch.delete(it.reference) }
-            batch.delete(quizRef)
-            batch.commit().await()
+            val refsToDelete = mutableListOf(quizRef)
+            questions.documents.forEach { refsToDelete.add(it.reference) }
+
+            if (adminId.isNotBlank()) {
+                val relatedAttempts = runCatching {
+                    db.collection(FirestoreConstants.ATTEMPTS_COLLECTION)
+                        .whereEqualTo(FirestoreConstants.FIELD_ADMIN_ID, adminId)
+                        .whereEqualTo(FirestoreConstants.FIELD_QUIZ_ID, quizId)
+                        .get()
+                        .await()
+                }.getOrNull()
+                relatedAttempts?.documents?.forEach { refsToDelete.add(it.reference) }
+
+                val relatedReports = runCatching {
+                    db.collection(FirestoreConstants.QUESTION_REPORTS_COLLECTION)
+                        .whereEqualTo(FirestoreConstants.FIELD_ADMIN_ID, adminId)
+                        .whereEqualTo(FirestoreConstants.FIELD_QUIZ_ID, quizId)
+                        .get()
+                        .await()
+                }.getOrNull()
+                relatedReports?.documents?.forEach { refsToDelete.add(it.reference) }
+            }
+
+            refsToDelete.chunked(450).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { batch.delete(it) }
+                batch.commit().await()
+            }
 
             Resource.Success(Unit)
         } catch (e: CancellationException) {
@@ -303,6 +333,30 @@ class QuizRepositoryImpl @Inject constructor(
             throw e
         } catch (e: Exception) {
             Resource.Error(e.localizedMessage ?: "Failed to add question.", e)
+        }
+    }
+
+    override suspend fun updateQuestion(
+        quizId: String,
+        question: Question
+    ): Resource<Unit> = withContext(dispatchers.io) {
+        if (!firebaseConfigChecker.isConfigured()) {
+            return@withContext Resource.Error(FirebaseConfigChecker.NOT_CONFIGURED_MESSAGE)
+        }
+        try {
+            val dto = question.copy(quizId = quizId).toDto()
+            firestore.get()
+                .collection(FirestoreConstants.QUIZZES_COLLECTION)
+                .document(quizId)
+                .collection(FirestoreConstants.QUESTIONS_SUBCOLLECTION)
+                .document(question.id)
+                .set(dto)
+                .await()
+            Resource.Success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Resource.Error(e.localizedMessage ?: "Failed to update question.", e)
         }
     }
 
