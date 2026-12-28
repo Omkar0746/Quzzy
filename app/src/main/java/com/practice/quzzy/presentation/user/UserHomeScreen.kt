@@ -92,6 +92,7 @@ import com.practice.quzzy.presentation.components.PhotoSourcePickerDialog
 import com.practice.quzzy.presentation.components.ProfileAvatar
 import com.practice.quzzy.presentation.components.ProfileDetailRow
 import com.practice.quzzy.presentation.components.ProfileStatCard
+import com.practice.quzzy.presentation.components.QuzzyLogo
 import com.practice.quzzy.presentation.components.ResetPasswordConfirmDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -191,19 +192,23 @@ fun UserHomeScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text(
-                            text = when (uiState.selectedTab) {
-                                UserTab.QUIZZES -> "Find Quizzes"
-                                UserTab.HISTORY -> "Attempt History"
-                                UserTab.PROFILE -> "Profile"
-                            }
-                        )
-                        Text(
-                            text = "Hello, ${currentUser?.name.orEmpty().ifBlank { "Learner" }}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        QuzzyLogo(size = 36.dp)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = when (uiState.selectedTab) {
+                                    UserTab.QUIZZES -> "Find Quizzes"
+                                    UserTab.HISTORY -> "Attempt History"
+                                    UserTab.PROFILE -> "Profile"
+                                }
+                            )
+                            Text(
+                                text = "Hello, ${currentUser?.name.orEmpty().ifBlank { "Learner" }}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 },
                 actions = {

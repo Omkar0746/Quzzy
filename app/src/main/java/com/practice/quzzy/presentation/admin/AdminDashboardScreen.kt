@@ -94,6 +94,7 @@ import com.practice.quzzy.presentation.components.PhotoSourcePickerDialog
 import com.practice.quzzy.presentation.components.ProfileAvatar
 import com.practice.quzzy.presentation.components.ProfileDetailRow
 import com.practice.quzzy.presentation.components.ProfileStatCard
+import com.practice.quzzy.presentation.components.QuzzyLogo
 import com.practice.quzzy.presentation.components.ResetPasswordConfirmDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -205,20 +206,24 @@ fun AdminDashboardScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text(
-                            text = when (uiState.selectedTab) {
-                                AdminTab.QUIZZES -> "Admin Dashboard"
-                                AdminTab.RESULTS -> "Quiz Results"
-                                AdminTab.REPORTS -> "Question Reports"
-                                AdminTab.PROFILE -> "Admin Profile"
-                            }
-                        )
-                        Text(
-                            text = "Signed in as ${currentUser?.name.orEmpty().ifBlank { "Admin" }}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        QuzzyLogo(size = 36.dp)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = when (uiState.selectedTab) {
+                                    AdminTab.QUIZZES -> "Admin Dashboard"
+                                    AdminTab.RESULTS -> "Quiz Results"
+                                    AdminTab.REPORTS -> "Question Reports"
+                                    AdminTab.PROFILE -> "Admin Profile"
+                                }
+                            )
+                            Text(
+                                text = "Signed in as ${currentUser?.name.orEmpty().ifBlank { "Admin" }}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 },
                 actions = {

@@ -4,6 +4,7 @@ import com.practice.quzzy.core.common.Resource
 import com.practice.quzzy.domain.model.User
 import com.practice.quzzy.domain.model.UserRole
 import com.practice.quzzy.domain.repository.AuthRepository
+import com.practice.quzzy.domain.usecase.auth.ContinueWithGoogleUseCase
 import com.practice.quzzy.domain.usecase.auth.DeleteAccountUseCase
 import com.practice.quzzy.domain.usecase.auth.LoginUseCase
 import com.practice.quzzy.domain.usecase.auth.RegisterUserUseCase
@@ -59,6 +60,29 @@ class AuthUseCasesTest {
             // Registration signs out immediately so login screen is shown next.
             storedUser = null
             return Resource.Success(newUser)
+        }
+
+        override suspend fun continueWithGoogle(
+            idToken: String,
+            expectedRole: UserRole
+        ): Resource<User> {
+            val existing = storedUser
+            if (existing != null) {
+                if (existing.role != expectedRole) {
+                    return Resource.Error("Role mismatch")
+                }
+                return Resource.Success(existing)
+            }
+            val created = User(
+                id = "google-1",
+                name = "Google User",
+                email = "google@quzzy.app",
+                mobileNumber = "",
+                role = expectedRole,
+                adminId = if (expectedRole == UserRole.ADMIN) "ADM-GOOG1234" else null
+            )
+            storedUser = created
+            return Resource.Success(created)
         }
 
         override suspend fun ensureAdminId(userId: String): Resource<String> =
@@ -177,5 +201,30 @@ class AuthUseCasesTest {
         val result = useCase("secret123")
         assertTrue(result is Resource.Success)
         assertNull(repo.storedUser)
+    }
+
+    @Test
+    fun continueWithGoogleUseCase_rejectsBlankToken() = runBlocking {
+        val useCase = ContinueWithGoogleUseCase(FakeAuthRepository())
+        val result = useCase("   ", UserRole.USER)
+        assertTrue(result is Resource.Error)
+    }
+
+    @Test
+    fun continueWithGoogleUseCase_createsNewAdminWithAdminId() = runBlocking {
+        val repo = FakeAuthRepository().apply { storedUser = null }
+        val useCase = ContinueWithGoogleUseCase(repo)
+        val result = useCase("valid-token", UserRole.ADMIN)
+        assertTrue(result is Resource.Success)
+        val admin = (result as Resource.Success).data
+        assertEquals(UserRole.ADMIN, admin.role)
+        assertNotNull(admin.adminId)
+    }
+
+    @Test
+    fun continueWithGoogleUseCase_rejectsRoleMismatchForExistingUser() = runBlocking {
+        val useCase = ContinueWithGoogleUseCase(FakeAuthRepository())
+        val result = useCase("valid-token", UserRole.ADMIN)
+        assertTrue(result is Resource.Error)
     }
 }

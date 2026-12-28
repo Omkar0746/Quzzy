@@ -2,6 +2,7 @@ package com.practice.quzzy.presentation.auth
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -34,15 +36,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.practice.quzzy.core.firebase.GoogleAuthClient
+import com.practice.quzzy.core.firebase.GoogleSignInOutcome
 import com.practice.quzzy.domain.model.UserRole
+import com.practice.quzzy.presentation.components.QuzzyLogo
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,12 +63,17 @@ fun RegisterScreen(
     onPasswordChanged: (String) -> Unit,
     onConfirmPasswordChanged: (String) -> Unit,
     onRegisterClick: () -> Unit,
+    onGoogleAuthToken: (String) -> Unit,
+    onGoogleAuthError: (String) -> Unit,
     onRegistrationSuccess: () -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     var confirmPasswordVisible by rememberSaveable { mutableStateOf(false) }
+    var isLaunchingGoogle by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val isAdmin = uiState.selectedRole == UserRole.ADMIN
 
     LaunchedEffect(uiState.registrationCompleted) {
@@ -95,19 +109,28 @@ fun RegisterScreen(
                 .padding(horizontal = 24.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = if (isAdmin) "Register as an Admin" else "Register as a Quiz User",
-                style = MaterialTheme.typography.headlineSmall
-            )
-            Text(
-                text = if (isAdmin) {
-                    "A unique Admin ID will be generated for your profile after registration."
-                } else {
-                    "Create your account to join quizzes from different admins."
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                QuzzyLogo(size = 44.dp)
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isAdmin) "Register as an Admin" else "Register as a Quiz User",
+                        style = MaterialTheme.typography.headlineSmall
+                    )
+                    Text(
+                        text = if (isAdmin) {
+                            "A unique Admin ID will be generated for your profile after registration."
+                        } else {
+                            "Create your account to join quizzes from different admins."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(4.dp))
 
@@ -219,7 +242,7 @@ fun RegisterScreen(
 
             Button(
                 onClick = onRegisterClick,
-                enabled = !uiState.isLoading,
+                enabled = !uiState.isLoading && !uiState.isGoogleLoading && !isLaunchingGoogle,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
@@ -234,6 +257,38 @@ fun RegisterScreen(
                     Text(if (isAdmin) "Create Admin Account" else "Create Account")
                 }
             }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            GoogleAuthSection(
+                buttonText = if (isAdmin) {
+                    "Sign up as Admin with Google"
+                } else {
+                    "Sign up as User with Google"
+                },
+                isLoading = uiState.isGoogleLoading || isLaunchingGoogle,
+                enabled = !uiState.isLoading && !uiState.isGoogleLoading && !isLaunchingGoogle,
+                onClick = {
+                    coroutineScope.launch {
+                        isLaunchingGoogle = true
+                        when (val outcome = GoogleAuthClient.getGoogleIdToken(context)) {
+                            is GoogleSignInOutcome.Success -> {
+                                isLaunchingGoogle = false
+                                onGoogleAuthToken(outcome.idToken)
+                            }
+
+                            GoogleSignInOutcome.Cancelled -> {
+                                isLaunchingGoogle = false
+                            }
+
+                            is GoogleSignInOutcome.Error -> {
+                                isLaunchingGoogle = false
+                                onGoogleAuthError(outcome.message)
+                            }
+                        }
+                    }
+                }
+            )
         }
     }
 }

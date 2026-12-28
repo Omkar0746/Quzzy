@@ -2,6 +2,7 @@ package com.practice.quzzy.presentation.auth
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -17,16 +19,17 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -37,10 +40,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -48,7 +55,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.practice.quzzy.R
+import com.practice.quzzy.core.firebase.GoogleAuthClient
+import com.practice.quzzy.core.firebase.GoogleSignInOutcome
 import com.practice.quzzy.domain.model.UserRole
+import com.practice.quzzy.presentation.components.QuzzyLogo
+import kotlinx.coroutines.launch
 
 @Composable
 fun LoginScreen(
@@ -57,10 +69,15 @@ fun LoginScreen(
     onEmailChanged: (String) -> Unit,
     onPasswordChanged: (String) -> Unit,
     onSignInClick: () -> Unit,
+    onGoogleAuthToken: (String) -> Unit,
+    onGoogleAuthError: (String) -> Unit,
     onNavigateToRegister: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
+    var isLaunchingGoogle by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
 
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(
@@ -73,12 +90,7 @@ fun LoginScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Icon(
-                imageVector = Icons.Default.Quiz,
-                contentDescription = "Quzzy",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(64.dp)
-            )
+            QuzzyLogo(size = 84.dp)
             Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = "Quzzy",
@@ -219,7 +231,7 @@ fun LoginScreen(
 
             Button(
                 onClick = onSignInClick,
-                enabled = !uiState.isLoading,
+                enabled = !uiState.isLoading && !uiState.isGoogleLoading && !isLaunchingGoogle,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
@@ -241,6 +253,38 @@ fun LoginScreen(
                 }
             }
 
+            Spacer(modifier = Modifier.height(16.dp))
+
+            GoogleAuthSection(
+                buttonText = if (uiState.selectedRole == UserRole.ADMIN) {
+                    "Continue as Admin with Google"
+                } else {
+                    "Continue as User with Google"
+                },
+                isLoading = uiState.isGoogleLoading || isLaunchingGoogle,
+                enabled = !uiState.isLoading && !uiState.isGoogleLoading && !isLaunchingGoogle,
+                onClick = {
+                    coroutineScope.launch {
+                        isLaunchingGoogle = true
+                        when (val outcome = GoogleAuthClient.getGoogleIdToken(context)) {
+                            is GoogleSignInOutcome.Success -> {
+                                isLaunchingGoogle = false
+                                onGoogleAuthToken(outcome.idToken)
+                            }
+
+                            GoogleSignInOutcome.Cancelled -> {
+                                isLaunchingGoogle = false
+                            }
+
+                            is GoogleSignInOutcome.Error -> {
+                                isLaunchingGoogle = false
+                                onGoogleAuthError(outcome.message)
+                            }
+                        }
+                    }
+                }
+            )
+
             Spacer(modifier = Modifier.height(12.dp))
 
             TextButton(onClick = onNavigateToRegister) {
@@ -251,6 +295,57 @@ fun LoginScreen(
                         "Don't have a user account? Create Account"
                     }
                 )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun GoogleAuthSection(
+    buttonText: String,
+    isLoading: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            HorizontalDivider(modifier = Modifier.weight(1f))
+            Text(
+                text = "OR",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp)
+            )
+            HorizontalDivider(modifier = Modifier.weight(1f))
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        OutlinedButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+        ) {
+            if (isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_google),
+                    contentDescription = null,
+                    tint = Color.Unspecified,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(text = buttonText)
             }
         }
     }
