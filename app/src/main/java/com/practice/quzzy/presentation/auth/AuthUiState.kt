@@ -11,6 +11,7 @@ data class AuthUiState(
     val password: String = "",
     val confirmPassword: String = "",
     val isLoading: Boolean = false,
+    val isGoogleLoading: Boolean = false,
     val isUpdatingProfile: Boolean = false,
     val isCheckingSession: Boolean = true,
     val isFirebaseConfigured: Boolean = true,

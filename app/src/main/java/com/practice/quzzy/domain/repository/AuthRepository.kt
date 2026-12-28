@@ -36,6 +36,15 @@ interface AuthRepository {
     ): Resource<User>
 
     /**
+     * Authenticates an existing account or registers a new account using a Google ID token,
+     * scoped to [expectedRole]. Returns an error if an existing account belongs to the other role.
+     */
+    suspend fun continueWithGoogle(
+        idToken: String,
+        expectedRole: UserRole
+    ): Resource<User>
+
+    /**
      * Generates and persists a unique `adminId` for an existing admin account that does not have one yet.
      */
     suspend fun ensureAdminId(userId: String): Resource<String>

@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <group>
+        <clip-path android:pathData="M26,4L82,4Q104,4 104,26L104,82Q104,104 82,104L26,104Q4,104 4,82L4,26Q4,4 26,4Z" />
+
+        <!-- Background gradient -->
+        <path android:pathData="M0,0h108v108h-108z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="108"
+                    android:endY="108"
+                    android:startX="0"
+                    android:startY="0"
+                    android:type="linear">
+                    <item
+                        android:color="#1E1B4B"
+                        android:offset="0.0" />
+                    <item
+                        android:color="#4F46E5"
+                        android:offset="0.52" />
+                    <item
+                        android:color="#9333EA"
+                        android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Cyan top-right highlight -->
+        <path android:pathData="M0,0h108v108h-108z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:centerX="84"
+                    android:centerY="20"
+                    android:gradientRadius="68"
+                    android:type="radial">
+                    <item
+                        android:color="#5538BDF8"
+                        android:offset="0.0" />
+                    <item
+                        android:color="#0038BDF8"
+                        android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Pink bottom-left glow -->
+        <path android:pathData="M0,0h108v108h-108z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:centerX="18"
+                    android:centerY="92"
+                    android:gradientRadius="62"
+                    android:type="radial">
+                    <item
+                        android:color="#44EC4899"
+                        android:offset="0.0" />
+                    <item
+                        android:color="#00EC4899"
+                        android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Subtle geometric circles -->
+        <path
+            android:fillColor="#14FFFFFF"
+            android:pathData="M88,18m-24,0a24,24 0,1 1,48 0a24,24 0,1 1,-48 0" />
+        <path
+            android:fillColor="#0DFFFFFF"
+            android:pathData="M18,94m-26,0a26,26 0,1 1,52 0a26,26 0,1 1,-52 0" />
+    </group>
+
+    <!-- Crisp subtle border -->
+    <path
+        android:pathData="M26,4L82,4Q104,4 104,26L104,82Q104,104 82,104L26,104Q4,104 4,82L4,26Q4,4 26,4Z"
+        android:strokeColor="#33FFFFFF"
+        android:strokeWidth="1.5" />
+
+    <!-- Scaled foreground emblem -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="1.12"
+        android:scaleY="1.12">
+        <!-- Shadow under Q ring -->
+        <path
+            android:fillColor="#380F172A"
+            android:fillType="evenOdd"
+            android:pathData="M53,32.5A21.5,21.5 0,1 0,53 75.5A21.5,21.5 0,1 0,53 32.5zM53,41.5A12.5,12.5 0,1 1,53 66.5A12.5,12.5 0,1 1,53 41.5z" />
+
+        <!-- Shadow under Q tail -->
+        <path
+            android:pathData="M62.5,63.5L74.5,75.5"
+            android:strokeColor="#380F172A"
+            android:strokeLineCap="round"
+            android:strokeWidth="9.5" />
+
+        <!-- Main bold white 'Q' ring -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M52,30.5A21.5,21.5 0,1 0,52 73.5A21.5,21.5 0,1 0,52 30.5zM52,39.5A12.5,12.5 0,1 1,52 64.5A12.5,12.5 0,1 1,52 39.5z" />
+
+        <!-- Inner accent pulse dot -->
+        <path
+            android:fillColor="#7DD3FC"
+            android:pathData="M52,52m-4.2,0a4.2,4.2 0,1 1,8.4 0a4.2,4.2 0,1 1,-8.4 0" />
+
+        <!-- Golden-amber gradient 'Q' tail -->
+        <path
+            android:pathData="M61.5,61.5L73.5,73.5"
+            android:strokeLineCap="round"
+            android:strokeWidth="9.5">
+            <aapt:attr name="android:strokeColor">
+                <gradient
+                    android:endX="76"
+                    android:endY="76"
+                    android:startX="59"
+                    android:startY="59"
+                    android:type="linear">
+                    <item
+                        android:color="#FDE047"
+                        android:offset="0.0" />
+                    <item
+                        android:color="#F59E0B"
+                        android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Primary 4-point sparkle star -->
+        <path
+            android:fillColor="#FDE047"
+            android:pathData="M76,24Q76,31 83,31Q76,31 76,38Q76,31 69,31Q76,31 76,24Z" />
+
+        <!-- Secondary white sparkle -->
+        <path
+            android:fillColor="#E0FFFFFF"
+            android:pathData="M31,34Q31,37.2 34.2,37.2Q31,37.2 31,40.4Q31,37.2 27.8,37.2Q31,37.2 31,34Z" />
+    </group>
+</vector>

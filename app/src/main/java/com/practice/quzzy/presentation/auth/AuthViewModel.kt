@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.practice.quzzy.core.common.Resource
 import com.practice.quzzy.core.firebase.FirebaseConfigChecker
 import com.practice.quzzy.domain.model.UserRole
+import com.practice.quzzy.domain.usecase.auth.ContinueWithGoogleUseCase
 import com.practice.quzzy.domain.usecase.auth.DeleteAccountUseCase
 import com.practice.quzzy.domain.usecase.auth.LoginUseCase
 import com.practice.quzzy.domain.usecase.auth.LogoutUseCase
@@ -25,6 +26,7 @@ import javax.inject.Inject
 class AuthViewModel @Inject constructor(
     private val loginUseCase: LoginUseCase,
     private val registerUserUseCase: RegisterUserUseCase,
+    private val continueWithGoogleUseCase: ContinueWithGoogleUseCase,
     private val logoutUseCase: LogoutUseCase,
     private val observeCurrentUserUseCase: ObserveCurrentUserUseCase,
     private val updateProfileUseCase: UpdateProfileUseCase,
@@ -168,6 +170,41 @@ class AuthViewModel @Inject constructor(
                 Resource.Loading -> Unit
             }
         }
+    }
+
+    fun continueWithGoogle(idToken: String) {
+        val selectedRole = _uiState.value.selectedRole
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(isGoogleLoading = true, errorMessage = null, successMessage = null)
+            }
+            when (val result = continueWithGoogleUseCase(idToken, selectedRole)) {
+                is Resource.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isGoogleLoading = false,
+                            currentUser = result.data,
+                            password = "",
+                            confirmPassword = "",
+                            errorMessage = null,
+                            successMessage = null
+                        )
+                    }
+                }
+
+                is Resource.Error -> {
+                    _uiState.update {
+                        it.copy(isGoogleLoading = false, errorMessage = result.message)
+                    }
+                }
+
+                Resource.Loading -> Unit
+            }
+        }
+    }
+
+    fun onGoogleAuthError(message: String) {
+        _uiState.update { it.copy(isGoogleLoading = false, errorMessage = message) }
     }
 
     fun updateProfile(name: String, mobileNumber: String, onSuccess: () -> Unit) {

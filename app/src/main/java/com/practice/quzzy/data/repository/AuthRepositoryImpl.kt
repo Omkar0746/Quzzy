@@ -2,6 +2,7 @@ package com.practice.quzzy.data.repository
 
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.practice.quzzy.core.common.AdminIdGenerator
 import com.practice.quzzy.core.common.DispatchersProvider
@@ -174,6 +175,77 @@ class AuthRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun continueWithGoogle(
+        idToken: String,
+        expectedRole: UserRole
+    ): Resource<User> = withContext(dispatchers.io) {
+        if (!firebaseConfigChecker.isConfigured()) {
+            return@withContext Resource.Error(FirebaseConfigChecker.NOT_CONFIGURED_MESSAGE)
+        }
+
+        isRegistering = true
+        try {
+            val auth = firebaseAuth.get()
+            val db = firestore.get()
+            val credential = GoogleAuthProvider.getCredential(idToken, null)
+            val result = auth.signInWithCredential(credential).await()
+            val firebaseUser = result.user
+                ?: return@withContext Resource.Error("Google sign-in failed. Please try again.")
+            val uid = firebaseUser.uid
+
+            var existingUser = fetchUserProfile(uid)
+            if (existingUser != null) {
+                if (existingUser.role != expectedRole) {
+                    auth.signOut()
+                    val existingLabel = existingUser.role.name.lowercase()
+                        .replaceFirstChar { it.uppercase() }
+                    return@withContext Resource.Error(
+                        "This Google account is registered as a $existingLabel. Please switch login mode."
+                    )
+                }
+                if (existingUser.role == UserRole.ADMIN && existingUser.adminId.isNullOrBlank()) {
+                    val ensured = ensureAdminId(uid)
+                    if (ensured is Resource.Success) {
+                        existingUser = existingUser.copy(adminId = ensured.data)
+                    }
+                }
+                return@withContext Resource.Success(existingUser)
+            }
+
+            val email = firebaseUser.email.orEmpty()
+            val displayName = firebaseUser.displayName?.takeIf { it.isNotBlank() }
+                ?: email.substringBefore("@").ifBlank { "Quzzy User" }
+            val generatedAdminId = if (expectedRole == UserRole.ADMIN) {
+                AdminIdGenerator.generate()
+            } else {
+                null
+            }
+
+            val userDto = UserDto(
+                id = uid,
+                name = displayName,
+                email = email,
+                mobileNumber = firebaseUser.phoneNumber.orEmpty(),
+                role = expectedRole.value,
+                adminId = generatedAdminId,
+                createdAt = System.currentTimeMillis()
+            )
+            db.collection(FirestoreConstants.USERS_COLLECTION)
+                .document(uid)
+                .set(userDto)
+                .await()
+
+            Resource.Success(userDto.toDomain())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            firebaseAuth.get().signOut()
+            Resource.Error(e.localizedMessage ?: "Google sign-in failed.", e)
+        } finally {
+            isRegistering = false
+        }
+    }
+
     override suspend fun ensureAdminId(userId: String): Resource<String> =
         withContext(dispatchers.io) {
             if (!firebaseConfigChecker.isConfigured()) {
@@ -269,6 +341,14 @@ class AuthRepositoryImpl @Inject constructor(
                 ?: return@withContext Resource.Error("No signed-in user found.")
             val email = firebaseUser.email
                 ?: return@withContext Resource.Error("Account email is unavailable.")
+            val hasPasswordProvider = firebaseUser.providerData.any {
+                it.providerId == EmailAuthProvider.PROVIDER_ID
+            }
+            if (!hasPasswordProvider) {
+                return@withContext Resource.Error(
+                    "This account uses Google Sign-In and does not have a password to confirm deletion."
+                )
+            }
             val uid = firebaseUser.uid
 
             try {

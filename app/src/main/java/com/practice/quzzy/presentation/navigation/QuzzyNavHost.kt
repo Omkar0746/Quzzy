@@ -1,13 +1,21 @@
 package com.practice.quzzy.presentation.navigation
 
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.practice.quzzy.presentation.components.QuzzyLogo
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -42,7 +50,19 @@ fun QuzzyNavHost(
     val authState by authViewModel.uiState.collectAsStateWithLifecycle()
 
     if (authState.isCheckingSession) {
-        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            modifier = modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            QuzzyLogo(size = 88.dp)
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "Quzzy",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(20.dp))
             CircularProgressIndicator()
         }
         return
@@ -94,6 +114,8 @@ fun QuzzyNavHost(
                 onEmailChanged = authViewModel::onEmailChanged,
                 onPasswordChanged = authViewModel::onPasswordChanged,
                 onSignInClick = authViewModel::signIn,
+                onGoogleAuthToken = authViewModel::continueWithGoogle,
+                onGoogleAuthError = authViewModel::onGoogleAuthError,
                 onNavigateToRegister = {
                     authViewModel.clearMessages()
                     navController.navigate(Screen.Register.route)
@@ -110,6 +132,8 @@ fun QuzzyNavHost(
                 onPasswordChanged = authViewModel::onPasswordChanged,
                 onConfirmPasswordChanged = authViewModel::onConfirmPasswordChanged,
                 onRegisterClick = authViewModel::registerAccount,
+                onGoogleAuthToken = authViewModel::continueWithGoogle,
+                onGoogleAuthError = authViewModel::onGoogleAuthError,
                 onRegistrationSuccess = {
                     authViewModel.consumeRegistrationCompleted()
                     navController.popBackStack(Screen.Login.route, inclusive = false)

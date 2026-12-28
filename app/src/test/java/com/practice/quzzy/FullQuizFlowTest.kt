@@ -100,6 +100,34 @@ class FullQuizFlowTest {
             return Resource.Success(user)
         }
 
+        override suspend fun continueWithGoogle(
+            idToken: String,
+            expectedRole: UserRole
+        ): Resource<User> {
+            val email = "google-${idToken.lowercase()}@quzzy.app"
+            val existing = accounts[email]
+            if (existing != null) {
+                if (existing.first.role != expectedRole) {
+                    return Resource.Error("Role mismatch.")
+                }
+                currentUserFlow.value = existing.first
+                return Resource.Success(existing.first)
+            }
+            val uid = "uid-${idCounter++}"
+            val user = User(
+                id = uid,
+                name = "Google User",
+                email = email,
+                mobileNumber = "",
+                role = expectedRole,
+                adminId = if (expectedRole == UserRole.ADMIN) AdminIdGenerator.generate() else null,
+                createdAt = System.currentTimeMillis()
+            )
+            accounts[email] = user to ""
+            currentUserFlow.value = user
+            return Resource.Success(user)
+        }
+
         override suspend fun ensureAdminId(userId: String): Resource<String> {
             val match = accounts.entries.firstOrNull { it.value.first.id == userId }
                 ?: return Resource.Error("User not found.")
