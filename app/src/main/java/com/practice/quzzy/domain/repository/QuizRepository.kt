@@ -29,5 +29,7 @@ interface QuizRepository {
 
     suspend fun addQuestion(quizId: String, question: Question): Resource<String>
 
+    suspend fun updateQuestion(quizId: String, question: Question): Resource<Unit>
+
     suspend fun deleteQuestion(quizId: String, questionId: String): Resource<Unit>
 }

@@ -264,6 +264,14 @@ class FullQuizFlowTest {
             return Resource.Success(qId)
         }
 
+        override suspend fun updateQuestion(quizId: String, question: Question): Resource<Unit> {
+            val updated = questions.value[quizId].orEmpty().map {
+                if (it.id == question.id) question else it
+            }
+            questions.value = questions.value + (quizId to updated)
+            return Resource.Success(Unit)
+        }
+
         override suspend fun deleteQuestion(quizId: String, questionId: String): Resource<Unit> {
             val updated = questions.value[quizId].orEmpty().filterNot { it.id == questionId }
             questions.value = questions.value + (quizId to updated)
@@ -288,6 +296,12 @@ class FullQuizFlowTest {
             }
             attempts.value = attempts.value + (id to attempt.copy(id = id))
             return Resource.Success(id)
+        }
+
+        override suspend fun updateAttemptShift(attemptId: String, shift: String): Resource<Unit> {
+            val existing = attempts.value[attemptId] ?: return Resource.Error("Attempt not found.")
+            attempts.value = attempts.value + (attemptId to existing.copy(shift = shift))
+            return Resource.Success(Unit)
         }
 
         override suspend fun getAttemptById(attemptId: String): Resource<QuizAttempt> =

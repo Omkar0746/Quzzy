@@ -9,5 +9,6 @@ data class QuestionDto(
     val text: String = "",
     val options: List<String> = emptyList(),
     val correctOptionIndex: Int = 0,
-    val orderIndex: Int = 0
+    val orderIndex: Int = 0,
+    val imageBase64: String? = null
 )

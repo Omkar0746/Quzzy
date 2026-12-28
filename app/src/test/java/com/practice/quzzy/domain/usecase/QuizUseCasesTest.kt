@@ -49,6 +49,9 @@ class QuizUseCasesTest {
         override suspend fun addQuestion(quizId: String, question: Question): Resource<String> =
             Resource.Success("qn1")
 
+        override suspend fun updateQuestion(quizId: String, question: Question): Resource<Unit> =
+            Resource.Success(Unit)
+
         override suspend fun deleteQuestion(quizId: String, questionId: String): Resource<Unit> =
             Resource.Success(Unit)
     }
@@ -58,6 +61,9 @@ class QuizUseCasesTest {
     ) : AttemptRepository {
         override suspend fun submitAttempt(attempt: QuizAttempt): Resource<String> =
             Resource.Success("${attempt.userId}_${attempt.quizId}")
+
+        override suspend fun updateAttemptShift(attemptId: String, shift: String): Resource<Unit> =
+            Resource.Success(Unit)
 
         override suspend fun getAttemptById(attemptId: String): Resource<QuizAttempt> =
             Resource.Error("Not implemented")
@@ -166,5 +172,42 @@ class QuizUseCasesTest {
         val notAttempted = useCase("u1", "q2")
         assertEquals(true, (attempted as Resource.Success).data)
         assertEquals(false, (notAttempted as Resource.Success).data)
+    }
+
+    @Test
+    fun computePercentage_roundsHalfUp() {
+        assertEquals(67, com.practice.quzzy.core.common.computePercentage(2, 3))
+        assertEquals(33, com.practice.quzzy.core.common.computePercentage(1, 3))
+        assertEquals(0, com.practice.quzzy.core.common.computePercentage(0, 0))
+    }
+
+    @Test
+    fun formatUnansweredCount_handlesSingularAndPlural() {
+        assertEquals("1 unanswered question", com.practice.quzzy.core.common.formatUnansweredCount(1))
+        assertEquals("3 unanswered questions", com.practice.quzzy.core.common.formatUnansweredCount(3))
+    }
+
+    @Test
+    fun updateQuestionUseCase_rejectsEmptyQuestionIdAndValidatesFields() = runBlocking {
+        val useCase = com.practice.quzzy.domain.usecase.quiz.UpdateQuestionUseCase(FakeQuizRepository())
+        val invalid = Question(id = "", quizId = "q1", text = "Q?", options = listOf("A", "B"), correctOptionIndex = 0)
+        assertTrue(useCase("q1", invalid) is Resource.Error)
+
+        val valid = Question(
+            id = "qn1",
+            quizId = "q1",
+            text = "Updated Q?",
+            options = listOf("A", "B", "C", "D"),
+            correctOptionIndex = 2,
+            imageBase64 = "abc123"
+        )
+        assertTrue(useCase("q1", valid) is Resource.Success)
+    }
+
+    @Test
+    fun updateAttemptShiftUseCase_updatesValidAttempt() = runBlocking {
+        val useCase = com.practice.quzzy.domain.usecase.attempt.UpdateAttemptShiftUseCase(FakeAttemptRepository())
+        assertTrue(useCase("u1_q1", com.practice.quzzy.domain.model.ExamShift.EVENING) is Resource.Success)
+        assertTrue(useCase("", com.practice.quzzy.domain.model.ExamShift.MORNING) is Resource.Error)
     }
 }

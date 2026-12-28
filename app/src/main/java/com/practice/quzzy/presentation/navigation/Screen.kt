@@ -14,12 +14,18 @@ sealed class Screen(val route: String) {
         const val ARG_QUIZ_ID = "quizId"
         fun createRoute(quizId: String): String = "admin/quiz/$quizId/questions"
     }
+    data object QuizResultsDetail : Screen("admin/quiz/{quizId}/results") {
+        const val ARG_QUIZ_ID = "quizId"
+        fun createRoute(quizId: String): String = "admin/quiz/$quizId/results"
+    }
 
     // User routes
     data object UserHome : Screen("user/home")
-    data object QuizPlayer : Screen("user/quiz/{quizId}/play") {
+    data object QuizPlayer : Screen("user/quiz/{quizId}/play?shift={shift}") {
         const val ARG_QUIZ_ID = "quizId"
-        fun createRoute(quizId: String): String = "user/quiz/$quizId/play"
+        const val ARG_SHIFT = "shift"
+        fun createRoute(quizId: String, shift: String = "UNASSIGNED"): String =
+            "user/quiz/$quizId/play?shift=$shift"
     }
 
     // Shared routes (accessible by both Admin and User)

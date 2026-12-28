@@ -9,7 +9,8 @@ data class QuestionResponse(
     val questionText: String,
     val options: List<String>,
     val correctOptionIndex: Int,
-    val selectedOptionIndex: Int? = null
+    val selectedOptionIndex: Int? = null,
+    val questionImageBase64: String? = null
 ) {
     val isSkipped: Boolean get() = selectedOptionIndex == null
     val isCorrect: Boolean get() = selectedOptionIndex == correctOptionIndex

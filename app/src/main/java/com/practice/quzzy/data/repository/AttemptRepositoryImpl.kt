@@ -63,6 +63,27 @@ class AttemptRepositoryImpl @Inject constructor(
             }
         }
 
+    override suspend fun updateAttemptShift(
+        attemptId: String,
+        shift: String
+    ): Resource<Unit> = withContext(dispatchers.io) {
+        if (!firebaseConfigChecker.isConfigured()) {
+            return@withContext Resource.Error(FirebaseConfigChecker.NOT_CONFIGURED_MESSAGE)
+        }
+        try {
+            firestore.get()
+                .collection(FirestoreConstants.ATTEMPTS_COLLECTION)
+                .document(attemptId)
+                .update(FirestoreConstants.FIELD_SHIFT, shift.trim().uppercase())
+                .await()
+            Resource.Success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Resource.Error(e.localizedMessage ?: "Failed to update shift.", e)
+        }
+    }
+
     override suspend fun getAttemptById(attemptId: String): Resource<QuizAttempt> =
         withContext(dispatchers.io) {
             if (!firebaseConfigChecker.isConfigured()) {

@@ -23,6 +23,7 @@ data class QuizEditorUiState(
     val description: String = "",
     val category: String = "",
     val durationMinutes: String = "10",
+    val passingScorePercent: Int = 50,
     val isPublished: Boolean = false,
     val questionCount: Int = 0,
     val createdBy: String = "",
@@ -70,6 +71,7 @@ class QuizEditorViewModel @Inject constructor(
                             description = quiz.description,
                             category = quiz.category,
                             durationMinutes = quiz.durationMinutes.toString(),
+                            passingScorePercent = quiz.passingScorePercent,
                             isPublished = quiz.isPublished,
                             questionCount = quiz.questionCount,
                             createdBy = quiz.createdBy,
@@ -106,6 +108,10 @@ class QuizEditorViewModel @Inject constructor(
         }
     }
 
+    fun onPassingScoreChanged(percent: Int) {
+        _uiState.update { it.copy(passingScorePercent = percent.coerceIn(10, 100)) }
+    }
+
     fun saveQuiz(adminUserId: String, adminCode: String = "") {
         val state = _uiState.value
         val duration = state.durationMinutes.toIntOrNull() ?: 0
@@ -121,6 +127,7 @@ class QuizEditorViewModel @Inject constructor(
             description = state.description.trim(),
             category = state.category.trim(),
             durationMinutes = duration,
+            passingScorePercent = state.passingScorePercent,
             createdBy = if (state.createdBy.isNotBlank()) state.createdBy else adminUserId,
             adminId = if (state.adminId.isNotBlank()) state.adminId else adminCode,
             questionCount = state.questionCount,

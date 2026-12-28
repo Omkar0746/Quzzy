@@ -6,5 +6,6 @@ data class Question(
     val text: String,
     val options: List<String>,
     val correctOptionIndex: Int,
-    val orderIndex: Int = 0
+    val orderIndex: Int = 0,
+    val imageBase64: String? = null
 )

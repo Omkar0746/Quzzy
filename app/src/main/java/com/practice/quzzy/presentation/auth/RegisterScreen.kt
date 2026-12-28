@@ -12,16 +12,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.rounded.AlternateEmail
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.VpnKey
+import com.practice.quzzy.presentation.components.quzzyTextFieldColors
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,6 +54,7 @@ import com.practice.quzzy.core.firebase.GoogleAuthClient
 import com.practice.quzzy.core.firebase.GoogleSignInOutcome
 import com.practice.quzzy.domain.model.UserRole
 import com.practice.quzzy.presentation.components.QuzzyLogo
+import com.practice.quzzy.presentation.components.ThemeToggleIconButton
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -65,6 +69,7 @@ fun RegisterScreen(
     onRegisterClick: () -> Unit,
     onGoogleAuthToken: (String) -> Unit,
     onGoogleAuthError: (String) -> Unit,
+    onToggleTheme: (isCurrentlyDark: Boolean) -> Unit,
     onRegistrationSuccess: () -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -96,6 +101,9 @@ fun RegisterScreen(
                             contentDescription = "Back"
                         )
                     }
+                },
+                actions = {
+                    ThemeToggleIconButton(onToggle = onToggleTheme)
                 }
             )
         }
@@ -138,8 +146,11 @@ fun RegisterScreen(
                 value = uiState.name,
                 onValueChange = onNameChanged,
                 label = { Text("Full Name") },
-                leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
+                placeholder = { Text("e.g. Aarav Sharma") },
+                leadingIcon = { Icon(Icons.Rounded.Badge, contentDescription = null) },
                 singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = quzzyTextFieldColors(),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -147,9 +158,12 @@ fun RegisterScreen(
             OutlinedTextField(
                 value = uiState.email,
                 onValueChange = onEmailChanged,
-                label = { Text("Email") },
-                leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
+                label = { Text("Email Address") },
+                placeholder = { Text("e.g. aarav@example.com") },
+                leadingIcon = { Icon(Icons.Rounded.AlternateEmail, contentDescription = null) },
                 singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = quzzyTextFieldColors(),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Email,
                     imeAction = ImeAction.Next
@@ -161,8 +175,11 @@ fun RegisterScreen(
                 value = uiState.mobileNumber,
                 onValueChange = onMobileNumberChanged,
                 label = { Text("Mobile Number") },
-                leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null) },
+                placeholder = { Text("e.g. 9876543210") },
+                leadingIcon = { Icon(Icons.Rounded.Smartphone, contentDescription = null) },
                 singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = quzzyTextFieldColors(),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Phone,
                     imeAction = ImeAction.Next
@@ -174,7 +191,8 @@ fun RegisterScreen(
                 value = uiState.password,
                 onValueChange = onPasswordChanged,
                 label = { Text("Password") },
-                leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                placeholder = { Text("Minimum 6 characters") },
+                leadingIcon = { Icon(Icons.Rounded.VpnKey, contentDescription = null) },
                 trailingIcon = {
                     IconButton(onClick = { passwordVisible = !passwordVisible }) {
                         Icon(
@@ -188,6 +206,8 @@ fun RegisterScreen(
                     }
                 },
                 singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = quzzyTextFieldColors(),
                 visualTransformation = if (passwordVisible) {
                     VisualTransformation.None
                 } else {
@@ -204,7 +224,8 @@ fun RegisterScreen(
                 value = uiState.confirmPassword,
                 onValueChange = onConfirmPasswordChanged,
                 label = { Text("Confirm Password") },
-                leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                placeholder = { Text("Re-enter your password") },
+                leadingIcon = { Icon(Icons.Rounded.VerifiedUser, contentDescription = null) },
                 trailingIcon = {
                     IconButton(onClick = { confirmPasswordVisible = !confirmPasswordVisible }) {
                         Icon(
@@ -218,6 +239,8 @@ fun RegisterScreen(
                     }
                 },
                 singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = quzzyTextFieldColors(),
                 visualTransformation = if (confirmPasswordVisible) {
                     VisualTransformation.None
                 } else {

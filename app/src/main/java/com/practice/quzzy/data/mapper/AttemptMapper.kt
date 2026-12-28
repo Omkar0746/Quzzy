@@ -10,7 +10,8 @@ fun QuestionResponseDto.toDomain(): QuestionResponse = QuestionResponse(
     questionText = questionText,
     options = options,
     correctOptionIndex = correctOptionIndex,
-    selectedOptionIndex = selectedOptionIndex
+    selectedOptionIndex = selectedOptionIndex,
+    questionImageBase64 = questionImageBase64
 )
 
 fun QuestionResponse.toDto(): QuestionResponseDto = QuestionResponseDto(
@@ -18,7 +19,8 @@ fun QuestionResponse.toDto(): QuestionResponseDto = QuestionResponseDto(
     questionText = questionText,
     options = options,
     correctOptionIndex = correctOptionIndex,
-    selectedOptionIndex = selectedOptionIndex
+    selectedOptionIndex = selectedOptionIndex,
+    questionImageBase64 = questionImageBase64
 )
 
 fun QuizAttemptDto.toDomain(): QuizAttempt = QuizAttempt(
@@ -28,6 +30,7 @@ fun QuizAttemptDto.toDomain(): QuizAttempt = QuizAttempt(
     adminId = adminId,
     userId = userId,
     userName = userName,
+    shift = shift,
     score = score,
     totalQuestions = totalQuestions,
     submittedAt = submittedAt,
@@ -41,6 +44,7 @@ fun QuizAttempt.toDto(): QuizAttemptDto = QuizAttemptDto(
     adminId = adminId,
     userId = userId,
     userName = userName,
+    shift = shift,
     score = score,
     totalQuestions = totalQuestions,
     submittedAt = submittedAt,

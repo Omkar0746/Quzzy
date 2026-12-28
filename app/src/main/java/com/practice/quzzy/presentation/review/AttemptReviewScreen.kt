@@ -1,6 +1,8 @@
 package com.practice.quzzy.presentation.review
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,12 +13,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import com.practice.quzzy.core.common.ImageUtils
+import com.practice.quzzy.core.common.computePercentage
+import com.practice.quzzy.domain.model.ExamShift
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Cancel
@@ -24,6 +33,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.RemoveCircleOutline
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -46,12 +56,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.practice.quzzy.core.common.formatTimestamp
 import com.practice.quzzy.domain.model.QuestionResponse
+import com.practice.quzzy.presentation.components.AnimatedScoreRing
 import com.practice.quzzy.presentation.components.ReportQuestionDialog
+import com.practice.quzzy.presentation.components.shareText
 
 private val CorrectGreen = Color(0xFF1B873F)
 private val CorrectGreenBg = Color(0xFFE6F4EA)
@@ -72,6 +85,7 @@ fun AttemptReviewScreen(
     modifier: Modifier = Modifier
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
 
     LaunchedEffect(uiState.reportSuccessMessage) {
         val message = uiState.reportSuccessMessage ?: return@LaunchedEffect
@@ -102,6 +116,29 @@ fun AttemptReviewScreen(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back"
                         )
+                    }
+                },
+                actions = {
+                    uiState.attempt?.let { attempt ->
+                        val percentage = if (attempt.totalQuestions > 0) {
+                            (attempt.score * 100) / attempt.totalQuestions
+                        } else {
+                            0
+                        }
+                        IconButton(
+                            onClick = {
+                                shareText(
+                                    context,
+                                    "Quzzy Result: ${attempt.quizTitle}",
+                                    "${attempt.userName.ifBlank { "I" }} scored ${attempt.score}/${attempt.totalQuestions} ($percentage%) on \"${attempt.quizTitle}\" in Quzzy!"
+                                )
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = "Share result"
+                            )
+                        }
                     }
                 }
             )
@@ -143,12 +180,9 @@ fun AttemptReviewScreen(
 
             else -> {
                 val attempt = uiState.attempt ?: return@Scaffold
-                val percentage = if (attempt.totalQuestions > 0) {
-                    (attempt.score * 100) / attempt.totalQuestions
-                } else {
-                    0
-                }
+                val percentage = computePercentage(attempt.score, attempt.totalQuestions)
                 val passed = percentage >= 50
+                val shift = ExamShift.fromName(attempt.shift)
 
                 LazyColumn(
                     modifier = Modifier
@@ -190,23 +224,31 @@ fun AttemptReviewScreen(
                                             style = MaterialTheme.typography.bodyMedium
                                         )
                                         Text(
+                                            text = "Shift: ${shift.label}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
                                             text = formatTimestamp(attempt.submittedAt),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text(
-                                            text = "${attempt.score}/${attempt.totalQuestions}",
-                                            style = MaterialTheme.typography.headlineMedium,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = "$percentage% • ${if (passed) "Passed" else "Needs Work"}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
+                                    AnimatedScoreRing(
+                                        progress = percentage / 100f,
+                                        centerText = "$percentage%",
+                                        subLabel = "${attempt.score}/${attempt.totalQuestions}",
+                                        size = 76.dp,
+                                        strokeWidth = 7.dp,
+                                        trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f),
+                                        arcColors = if (passed) {
+                                            listOf(CorrectGreen, Color(0xFF38BDF8))
+                                        } else {
+                                            listOf(MaterialTheme.colorScheme.error, Color(0xFFF59E0B))
+                                        },
+                                        textColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
                                 }
                             }
                         }
@@ -425,6 +467,22 @@ private fun ResponseReviewCard(
                         )
                     }
                 }
+            }
+
+            val reviewBitmap = androidx.compose.runtime.remember(response.questionImageBase64) {
+                ImageUtils.decodeBase64ToImageBitmap(response.questionImageBase64)
+            }
+            if (reviewBitmap != null) {
+                Image(
+                    bitmap = reviewBitmap,
+                    contentDescription = "Question $questionNumber image",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 180.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                )
             }
 
             response.options.forEachIndexed { optionIndex, optionText ->

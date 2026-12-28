@@ -11,6 +11,7 @@ import com.practice.quzzy.domain.usecase.quiz.DeleteQuestionUseCase
 import com.practice.quzzy.domain.usecase.quiz.EnsureQuizCodeUseCase
 import com.practice.quzzy.domain.usecase.quiz.GetQuizByIdUseCase
 import com.practice.quzzy.domain.usecase.quiz.ObserveQuizQuestionsUseCase
+import com.practice.quzzy.domain.usecase.quiz.UpdateQuestionUseCase
 import com.practice.quzzy.domain.usecase.quiz.UpdateQuizUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,13 +26,19 @@ data class ManageQuestionsUiState(
     val questions: List<Question> = emptyList(),
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
-    val showAddDialog: Boolean = false,
+    val showQuestionDialog: Boolean = false,
+    val editingQuestionId: String? = null,
+    val editingOrderIndex: Int = 0,
     val questionText: String = "",
     val options: List<String> = listOf("", "", "", ""),
     val correctOptionIndex: Int = 0,
+    val questionImageBase64: String? = null,
+    val isProcessingImage: Boolean = false,
     val message: String? = null,
     val errorMessage: String? = null
-)
+) {
+    val isEditing: Boolean get() = !editingQuestionId.isNullOrBlank()
+}
 
 @HiltViewModel
 class ManageQuestionsViewModel @Inject constructor(
@@ -40,6 +47,7 @@ class ManageQuestionsViewModel @Inject constructor(
     private val ensureQuizCodeUseCase: EnsureQuizCodeUseCase,
     private val observeQuizQuestionsUseCase: ObserveQuizQuestionsUseCase,
     private val addQuestionUseCase: AddQuestionUseCase,
+    private val updateQuestionUseCase: UpdateQuestionUseCase,
     private val deleteQuestionUseCase: DeleteQuestionUseCase,
     private val updateQuizUseCase: UpdateQuizUseCase
 ) : ViewModel() {
@@ -94,17 +102,47 @@ class ManageQuestionsViewModel @Inject constructor(
     fun openAddDialog() {
         _uiState.update {
             it.copy(
-                showAddDialog = true,
+                showQuestionDialog = true,
+                editingQuestionId = null,
+                editingOrderIndex = 0,
                 questionText = "",
                 options = listOf("", "", "", ""),
                 correctOptionIndex = 0,
+                questionImageBase64 = null,
+                isProcessingImage = false,
                 errorMessage = null
             )
         }
     }
 
-    fun dismissAddDialog() {
-        _uiState.update { it.copy(showAddDialog = false, errorMessage = null) }
+    fun openEditDialog(question: Question) {
+        val normalizedOptions = question.options.toMutableList().apply {
+            while (size < 4) add("")
+        }.take(4)
+        _uiState.update {
+            it.copy(
+                showQuestionDialog = true,
+                editingQuestionId = question.id,
+                editingOrderIndex = question.orderIndex,
+                questionText = question.text,
+                options = normalizedOptions,
+                correctOptionIndex = question.correctOptionIndex.coerceIn(0, 3),
+                questionImageBase64 = question.imageBase64,
+                isProcessingImage = false,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun dismissQuestionDialog() {
+        _uiState.update {
+            it.copy(
+                showQuestionDialog = false,
+                editingQuestionId = null,
+                isProcessingImage = false,
+                errorMessage = null
+            )
+        }
     }
 
     fun onQuestionTextChanged(value: String) {
@@ -125,38 +163,90 @@ class ManageQuestionsViewModel @Inject constructor(
         _uiState.update { it.copy(correctOptionIndex = index) }
     }
 
-    fun addQuestion() {
+    fun setProcessingImage(processing: Boolean) {
+        _uiState.update { it.copy(isProcessingImage = processing) }
+    }
+
+    fun onQuestionImageSelected(base64: String?) {
+        _uiState.update {
+            it.copy(
+                questionImageBase64 = base64,
+                isProcessingImage = false,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun onQuestionImageError(message: String) {
+        _uiState.update {
+            it.copy(isProcessingImage = false, errorMessage = message)
+        }
+    }
+
+    fun saveQuestion() {
         val state = _uiState.value
-        val nextOrderIndex = (state.questions.maxOfOrNull { it.orderIndex } ?: -1) + 1
-        val question = Question(
-            quizId = quizId,
-            text = state.questionText,
-            options = state.options,
-            correctOptionIndex = state.correctOptionIndex,
-            orderIndex = nextOrderIndex
-        )
+        val editingId = state.editingQuestionId
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true, errorMessage = null) }
-            when (val result = addQuestionUseCase(quizId, question)) {
-                is Resource.Success -> {
-                    _uiState.update {
+            if (!editingId.isNullOrBlank()) {
+                val updated = Question(
+                    id = editingId,
+                    quizId = quizId,
+                    text = state.questionText,
+                    options = state.options,
+                    correctOptionIndex = state.correctOptionIndex,
+                    orderIndex = state.editingOrderIndex,
+                    imageBase64 = state.questionImageBase64
+                )
+                when (val result = updateQuestionUseCase(quizId, updated)) {
+                    is Resource.Success -> _uiState.update {
                         it.copy(
                             isSaving = false,
-                            showAddDialog = false,
-                            questionText = "",
-                            options = listOf("", "", "", ""),
-                            correctOptionIndex = 0,
-                            message = "Question added."
+                            showQuestionDialog = false,
+                            editingQuestionId = null,
+                            questionImageBase64 = null,
+                            message = "Question updated."
                         )
                     }
-                    loadQuiz()
-                }
 
-                is Resource.Error -> _uiState.update {
-                    it.copy(isSaving = false, errorMessage = result.message)
-                }
+                    is Resource.Error -> _uiState.update {
+                        it.copy(isSaving = false, errorMessage = result.message)
+                    }
 
-                Resource.Loading -> Unit
+                    Resource.Loading -> Unit
+                }
+            } else {
+                val nextOrderIndex = (state.questions.maxOfOrNull { it.orderIndex } ?: -1) + 1
+                val question = Question(
+                    quizId = quizId,
+                    text = state.questionText,
+                    options = state.options,
+                    correctOptionIndex = state.correctOptionIndex,
+                    orderIndex = nextOrderIndex,
+                    imageBase64 = state.questionImageBase64
+                )
+                when (val result = addQuestionUseCase(quizId, question)) {
+                    is Resource.Success -> {
+                        _uiState.update {
+                            it.copy(
+                                isSaving = false,
+                                showQuestionDialog = false,
+                                questionText = "",
+                                options = listOf("", "", "", ""),
+                                correctOptionIndex = 0,
+                                questionImageBase64 = null,
+                                message = "Question added."
+                            )
+                        }
+                        loadQuiz()
+                    }
+
+                    is Resource.Error -> _uiState.update {
+                        it.copy(isSaving = false, errorMessage = result.message)
+                    }
+
+                    Resource.Loading -> Unit
+                }
             }
         }
     }

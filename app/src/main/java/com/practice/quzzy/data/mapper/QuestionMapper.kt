@@ -9,7 +9,8 @@ fun QuestionDto.toDomain(): Question = Question(
     text = text,
     options = options,
     correctOptionIndex = correctOptionIndex,
-    orderIndex = orderIndex
+    orderIndex = orderIndex,
+    imageBase64 = imageBase64
 )
 
 fun Question.toDto(): QuestionDto = QuestionDto(
@@ -18,5 +19,6 @@ fun Question.toDto(): QuestionDto = QuestionDto(
     text = text,
     options = options,
     correctOptionIndex = correctOptionIndex,
-    orderIndex = orderIndex
+    orderIndex = orderIndex,
+    imageBase64 = imageBase64
 )

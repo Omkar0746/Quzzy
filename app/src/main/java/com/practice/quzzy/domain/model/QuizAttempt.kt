@@ -7,6 +7,7 @@ data class QuizAttempt(
     val adminId: String = "",
     val userId: String,
     val userName: String,
+    val shift: String = ExamShift.UNASSIGNED.name,
     val score: Int,
     val totalQuestions: Int,
     val submittedAt: Long = 0L,
