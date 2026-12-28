@@ -7,10 +7,18 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -23,10 +31,10 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -103,7 +111,22 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Quiz
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.HorizontalDivider
 import com.practice.quzzy.core.common.ImageUtils
 import com.practice.quzzy.core.common.computePercentage
 import com.practice.quzzy.core.common.formatAttemptCount
@@ -361,6 +384,7 @@ fun AdminDashboardScreen(
                         onStatusFilterSelected = onQuizStatusFilterSelected,
                         onEditQuizClick = onEditQuizClick,
                         onManageQuestionsClick = onManageQuestionsClick,
+                        onResultQuizClick = onResultQuizClick,
                         onCopyQuizCode = { code -> copyToClipboard("Quiz ID", code) },
                         onShareQuiz = { quiz ->
                             val adminId = currentUser?.adminId.orEmpty()
@@ -963,6 +987,7 @@ private fun AdminQuizzesTab(
     onStatusFilterSelected: (QuizStatusFilter) -> Unit,
     onEditQuizClick: (String) -> Unit,
     onManageQuestionsClick: (String) -> Unit,
+    onResultQuizClick: (String) -> Unit,
     onCopyQuizCode: (String) -> Unit,
     onShareQuiz: (Quiz) -> Unit,
     onGenerateQuizCode: (Quiz) -> Unit,
@@ -1107,6 +1132,7 @@ private fun AdminQuizzesTab(
                                 attemptCount = attemptsByQuizId[quiz.id] ?: 0,
                                 onEditClick = { onEditQuizClick(quiz.id) },
                                 onManageQuestionsClick = { onManageQuestionsClick(quiz.id) },
+                                onResultsClick = { onResultQuizClick(quiz.id) },
                                 onCopyQuizCode = onCopyQuizCode,
                                 onShareClick = { onShareQuiz(quiz) },
                                 onGenerateQuizCode = { onGenerateQuizCode(quiz) },
@@ -1128,74 +1154,132 @@ private fun AdminQuizCard(
     attemptCount: Int,
     onEditClick: () -> Unit,
     onManageQuestionsClick: () -> Unit,
+    onResultsClick: () -> Unit,
     onCopyQuizCode: (String) -> Unit,
     onShareClick: () -> Unit,
     onGenerateQuizCode: () -> Unit,
     onTogglePublish: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
-    val accentColor = if (quiz.isPublished) {
-        MaterialTheme.quzzyExtras.success
-    } else {
-        MaterialTheme.quzzyExtras.warning
-    }
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        elevation = CardDefaults.cardElevation(
-            defaultElevation = if (MaterialTheme.quzzyExtras.isDark) 0.dp else 2.dp
+    val extras = MaterialTheme.quzzyExtras
+    val isLive = quiz.isPublished
+    val statusColor by animateColorAsState(
+        targetValue = if (isLive) extras.success else extras.warning,
+        animationSpec = tween(250),
+        label = "quizStatusColor"
+    )
+    val statusContainer by animateColorAsState(
+        targetValue = if (isLive) extras.successContainer else extras.warningContainer,
+        animationSpec = tween(250),
+        label = "quizStatusBg"
+    )
+    val categoryIcon = quizCategoryIcon(quiz.category)
+    val headerGradient = Brush.horizontalGradient(
+        colors = listOf(
+            statusColor.copy(alpha = if (extras.isDark) 0.22f else 0.14f),
+            MaterialTheme.colorScheme.primary.copy(alpha = if (extras.isDark) 0.10f else 0.05f),
+            Color.Transparent
         )
+    )
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onManageQuestionsClick),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isLive) {
+                statusColor.copy(alpha = 0.35f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            }
+        ),
+        shadowElevation = if (extras.isDark) 0.dp else 3.dp
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Min)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Tinted header band with category avatar + title + sleek animated Live/Draft toggle pill
             Box(
                 modifier = Modifier
-                    .width(5.dp)
-                    .fillMaxHeight()
-                    .background(accentColor)
-            )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(14.dp)
+                    .fillMaxWidth()
+                    .background(headerGradient)
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Top
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = quiz.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        if (quiz.description.isNotBlank()) {
-                            Text(
-                                text = quiz.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            MaterialTheme.colorScheme.primary,
+                                            if (isLive) statusColor else MaterialTheme.colorScheme.secondary
+                                        )
+                                    )
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = categoryIcon,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = quiz.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            if (quiz.description.isNotBlank()) {
+                                Text(
+                                    text = quiz.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2
+                                )
+                            } else {
+                                Text(
+                                    text = quiz.category,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
+
                     Spacer(modifier = Modifier.width(8.dp))
-                    InfoBadgePill(
-                        text = if (quiz.isPublished) "Published" else "Draft",
-                        containerColor = if (quiz.isPublished) {
-                            MaterialTheme.quzzyExtras.successContainer
-                        } else {
-                            MaterialTheme.quzzyExtras.warningContainer
-                        },
-                        contentColor = accentColor
+
+                    // Custom animated status toggle pill replacing the clunky default M3 Switch
+                    QuizStatusTogglePill(
+                        isLive = isLive,
+                        accentColor = statusColor,
+                        containerColor = statusContainer,
+                        onToggle = onTogglePublish
                     )
                 }
+            }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Metadata pills strip
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1215,43 +1299,66 @@ private fun AdminQuizCard(
                         icon = Icons.AutoMirrored.Filled.HelpOutline
                     )
                     InfoBadgePill(
-                        text = if (attemptCount == 1) "1 attempt" else "$attemptCount attempts",
+                        text = formatAttemptCount(attemptCount),
                         icon = Icons.Default.Groups,
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    InfoBadgePill(
+                        text = "Pass ${quiz.passingScorePercent}%",
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
+                // Interactive Quiz ID ticket strip (tap anywhere on the ID to copy!)
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = quiz.quizCode.isNotBlank()) {
+                            onCopyQuizCode(quiz.quizCode)
+                        },
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(
+                        alpha = if (extras.isDark) 0.28f else 0.42f
+                    ),
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                    )
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.Key,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                             if (quiz.quizCode.isNotBlank()) {
-                                Text(
-                                    text = "Quiz ID: ${quiz.quizCode}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
+                                Column {
+                                    Text(
+                                        text = "QUIZ ID • TAP TO COPY",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.65f)
+                                    )
+                                    Text(
+                                        text = quiz.quizCode,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             } else {
                                 Text(
                                     text = "Quiz ID not assigned",
@@ -1260,28 +1367,46 @@ private fun AdminQuizCard(
                                 )
                             }
                         }
+
                         if (quiz.quizCode.isNotBlank()) {
-                            Row {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                                 IconButton(
                                     onClick = { onCopyQuizCode(quiz.quizCode) },
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier.size(34.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.ContentCopy,
                                         contentDescription = "Copy Quiz ID",
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                         modifier = Modifier.size(17.dp)
                                     )
                                 }
-                                IconButton(
-                                    onClick = onShareClick,
-                                    modifier = Modifier.size(32.dp)
+                                Surface(
+                                    modifier = Modifier.clickable(onClick = onShareClick),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.primary
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Share,
-                                        contentDescription = "Share quiz invite",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(17.dp)
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Share,
+                                            contentDescription = "Share quiz invite",
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "Share",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    }
                                 }
                             }
                         } else {
@@ -1292,50 +1417,193 @@ private fun AdminQuizCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                )
 
+                // Clear, balanced interactive action bar
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(
-                            checked = quiz.isPublished,
-                            onCheckedChange = { onTogglePublish() }
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (quiz.isPublished) "Live" else "Hidden",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = accentColor,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    Row {
-                        IconButton(onClick = onManageQuestionsClick) {
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(onClick = onManageQuestionsClick),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Icon(
-                                imageVector = Icons.Default.QuestionAnswer,
-                                contentDescription = "Manage questions"
+                                imageVector = Icons.Rounded.Forum,
+                                contentDescription = "Manage questions",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Questions",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1
                             )
                         }
-                        IconButton(onClick = onEditClick) {
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(onClick = onResultsClick),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Insights,
+                                contentDescription = "View quiz results",
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Results",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clickable(onClick = onEditClick),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.Edit,
-                                contentDescription = "Edit quiz"
+                                contentDescription = "Edit quiz",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
-                        IconButton(onClick = onDeleteClick) {
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clickable(onClick = onDeleteClick),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
                                 contentDescription = "Delete quiz",
-                                tint = MaterialTheme.colorScheme.error
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun QuizStatusTogglePill(
+    isLive: Boolean,
+    accentColor: Color,
+    containerColor: Color,
+    onToggle: () -> Unit
+) {
+    val thumbOffset by animateDpAsState(
+        targetValue = if (isLive) 20.dp else 0.dp,
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "statusThumbOffset"
+    )
+    val pulseScale = if (isLive) {
+        rememberInfiniteTransition(label = "liveDotPulse").animateFloat(
+            initialValue = 0.85f,
+            targetValue = 1.25f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "liveDotScale"
+        ).value
+    } else {
+        1f
+    }
+
+    Surface(
+        modifier = Modifier.clickable(onClick = onToggle),
+        shape = RoundedCornerShape(50),
+        color = containerColor,
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.4f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(40.dp)
+                    .height(20.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(accentColor.copy(alpha = 0.2f))
+                    .padding(2.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .offset(x = thumbOffset)
+                        .scale(if (isLive) pulseScale * 0.88f else 1f)
+                        .clip(CircleShape)
+                        .background(accentColor),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isLive) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(10.dp)
+                    )
+                }
+            }
+            Text(
+                text = if (isLive) "Live" else "Draft",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = accentColor
+            )
+        }
+    }
+}
+
+private fun quizCategoryIcon(category: String): ImageVector {
+    val c = category.lowercase()
+    return when {
+        "android" in c || "mobile" in c -> Icons.Rounded.Smartphone
+        "kotlin" in c || "java" in c || "code" in c || "program" in c -> Icons.Rounded.Code
+        "web" in c || "html" in c || "css" in c -> Icons.Rounded.Language
+        "science" in c || "math" in c || "physics" in c -> Icons.Rounded.Science
+        else -> Icons.Rounded.Quiz
     }
 }
 
