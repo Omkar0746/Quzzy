@@ -87,8 +87,8 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun LoginScreen(
-    onToggleTheme: (isCurrentlyDark: Boolean) -> Unit,
     onNavigateToRegister: () -> Unit,
+    onNavigateToForgotPassword: (email: String) -> Unit,
     modifier: Modifier = Modifier,
     authViewModel: AuthViewModel = hiltViewModel()
 ) {
@@ -132,18 +132,7 @@ fun LoginScreen(
                     .padding(horizontal = 20.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
-                        tonalElevation = 2.dp
-                    ) {
-                        ThemeToggleIconButton(onToggle = onToggleTheme)
-                    }
-                }
+                Spacer(modifier = Modifier.height(16.dp))
 
                 StaggeredEntrance(index = 0) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -320,7 +309,21 @@ fun LoginScreen(
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(20.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(
+                                onClick = { onNavigateToForgotPassword(uiState.email) }
+                            ) {
+                                Text(
+                                    text = "Forgot Password?",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         Button(
                             onClick = authViewModel::signIn,

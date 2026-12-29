@@ -131,7 +131,8 @@ fun QuizPlayerScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val isExamActive = !uiState.isLoading &&
+    val isExamActive = (uiState.quiz?.proctoringEnabled ?: true) &&
+        !uiState.isLoading &&
         !uiState.alreadyAttempted &&
         uiState.errorMessage == null &&
         uiState.submittedAttempt == null &&
@@ -178,6 +179,7 @@ fun QuizPlayerScreen(
             attempt = attempt,
             questions = uiState.questions,
             selectedAnswers = uiState.selectedAnswers,
+            showAnswersAfterSubmit = uiState.quiz?.showAnswersAfterSubmit ?: true,
             saveWarning = uiState.saveWarning,
             autoSubmitReason = uiState.autoSubmitReason,
             snackbarHostState = snackbarHostState,
@@ -656,6 +658,7 @@ private fun QuizResultScreen(
     attempt: QuizAttempt,
     questions: List<Question>,
     selectedAnswers: Map<String, Int>,
+    showAnswersAfterSubmit: Boolean,
     saveWarning: String?,
     autoSubmitReason: String?,
     snackbarHostState: SnackbarHostState,
@@ -814,6 +817,30 @@ private fun QuizResultScreen(
                 }
             }
 
+            if (!showAnswersAfterSubmit) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Answer Review Hidden",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "The quiz administrator has disabled immediate answer review for this exam.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            } else {
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -988,6 +1015,7 @@ private fun QuizResultScreen(
                     }
                 }
             }
+            } // end else (showAnswersAfterSubmit)
 
             item {
                 Spacer(modifier = Modifier.height(12.dp))

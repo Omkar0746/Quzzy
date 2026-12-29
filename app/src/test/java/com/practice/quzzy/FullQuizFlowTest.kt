@@ -172,6 +172,16 @@ class FullQuizFlowTest {
         override suspend fun sendPasswordResetEmail(email: String): Resource<Unit> =
             Resource.Success(Unit)
 
+        override suspend fun hasPasswordProvider(): Boolean = true
+
+        override suspend fun createPasswordForCurrentUser(newPassword: String): Resource<Unit> =
+            Resource.Success(Unit)
+
+        override suspend fun changePassword(
+            currentPassword: String,
+            newPassword: String
+        ): Resource<Unit> = Resource.Success(Unit)
+
         override suspend fun deleteAccount(password: String): Resource<Unit> {
             val current = currentUserFlow.value ?: return Resource.Error("No signed-in user.")
             val entry = accounts[current.email.lowercase()] ?: return Resource.Error("Not found.")
@@ -220,6 +230,14 @@ class FullQuizFlowTest {
         override suspend fun getQuizById(quizId: String): Resource<Quiz> =
             quizzes.value[quizId]?.let { Resource.Success(it) }
                 ?: Resource.Error("Quiz not found.")
+
+        override suspend fun findQuizByCode(quizCode: String): Resource<Quiz?> {
+            val normalized = quizCode.trim().uppercase()
+            val match = quizzes.value.values.firstOrNull {
+                it.isPublished && it.quizCode.equals(normalized, ignoreCase = true)
+            }
+            return Resource.Success(match)
+        }
 
         override suspend fun createQuiz(quiz: Quiz): Resource<String> {
             val id = "quiz-${quizCounter++}"

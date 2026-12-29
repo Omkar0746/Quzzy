@@ -117,14 +117,29 @@ import com.practice.quzzy.presentation.components.InfoBadgePill
 import com.practice.quzzy.presentation.components.LogoutConfirmDialog
 import com.practice.quzzy.presentation.components.PerformanceSummaryCard
 import com.practice.quzzy.presentation.components.PhotoSourcePickerDialog
+import com.practice.quzzy.presentation.components.ProfileAccountHeroCard
 import com.practice.quzzy.presentation.components.ProfileAvatar
 import com.practice.quzzy.presentation.components.ProfileDetailRow
+import com.practice.quzzy.presentation.components.ProfileSettingsRow
 import com.practice.quzzy.presentation.components.ProfileStatCard
 import com.practice.quzzy.presentation.components.QuzzyLogo
-import com.practice.quzzy.presentation.components.ResetPasswordConfirmDialog
 import com.practice.quzzy.presentation.components.StaggeredEntrance
-import com.practice.quzzy.presentation.components.ThemeToggleIconButton
 import com.practice.quzzy.presentation.components.quzzyTextFieldColors
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.LockReset
+import androidx.compose.material.icons.rounded.Bolt
+import com.practice.quzzy.presentation.user.components.AchievementBadgesStrip
+import com.practice.quzzy.presentation.user.components.CollapsibleHowItWorksCard
+import com.practice.quzzy.presentation.user.components.LearnerPerformanceHeroCard
+import com.practice.quzzy.presentation.user.components.NewLearnerWelcomeCard
+import com.practice.quzzy.presentation.user.components.RecentResultsSection
+import com.practice.quzzy.presentation.user.components.SavedAdminsCarousel
+import com.practice.quzzy.presentation.user.components.SearchModeSegmentedToggle
+import com.practice.quzzy.presentation.user.viewmodels.HomeSearchMode
+import com.practice.quzzy.presentation.user.viewmodels.QuizStatusFilter
 import com.practice.quzzy.presentation.user.viewmodels.UserHomeUiState
 import com.practice.quzzy.presentation.user.viewmodels.UserHomeViewModel
 import com.practice.quzzy.presentation.user.viewmodels.UserTab
@@ -139,9 +154,11 @@ import kotlinx.coroutines.withContext
 fun UserHomeScreen(
     themeMode: ThemeMode,
     onThemeModeSelected: (ThemeMode) -> Unit,
-    onToggleTheme: (isCurrentlyDark: Boolean) -> Unit,
     onQuizUnlocked: (quizId: String, shift: ExamShift) -> Unit,
     onAttemptClick: (String) -> Unit,
+    onEditProfileClick: () -> Unit,
+    onChangePasswordClick: () -> Unit,
+    onForgotPasswordClick: (email: String) -> Unit,
     modifier: Modifier = Modifier,
     userViewModel: UserHomeViewModel = hiltViewModel(),
     authViewModel: AuthViewModel = hiltViewModel()
@@ -242,15 +259,6 @@ fun UserHomeScreen(
                             )
                         }
                     }
-                },
-                actions = {
-                    ThemeToggleIconButton(onToggle = onToggleTheme)
-                    IconButton(onClick = { showLogoutConfirmDialog = true }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Logout,
-                            contentDescription = "Sign out"
-                        )
-                    }
                 }
             )
         },
@@ -292,14 +300,22 @@ fun UserHomeScreen(
                 when (tab) {
                     UserTab.QUIZZES -> UserQuizzesTab(
                         uiState = uiState,
+                        onSearchModeSelected = userViewModel::onSearchModeSelected,
                         onAdminIdInputChanged = userViewModel::onAdminIdInputChanged,
+                        onDirectQuizIdInputChanged = userViewModel::onDirectQuizIdInputChanged,
                         onSearchByAdminIdClick = userViewModel::searchQuizzesByAdminId,
+                        onJoinByQuizCodeClick = userViewModel::joinByDirectQuizCode,
                         onSearchRecentAdminClick = userViewModel::searchWithAdminId,
+                        onTogglePinAdminClick = userViewModel::togglePinAdminId,
                         onRemoveRecentAdminClick = userViewModel::removeRecentAdminId,
                         onClearRecentAdminsClick = userViewModel::clearRecentAdminIds,
                         onCategorySelected = userViewModel::onCategorySelected,
+                        onStatusFilterSelected = userViewModel::onStatusFilterSelected,
+                        onRefreshQuizzes = userViewModel::refreshActiveAdminQuizzes,
                         onClearAdminSearch = userViewModel::clearAdminSearch,
-                        onQuizStartRequested = userViewModel::onQuizStartRequested
+                        onQuizStartRequested = userViewModel::onQuizStartRequested,
+                        onAttemptReviewClick = onAttemptClick,
+                        onSeeAllHistoryClick = { userViewModel.onTabSelected(UserTab.HISTORY) }
                     )
 
                     UserTab.HISTORY -> UserHistoryTab(
@@ -314,14 +330,12 @@ fun UserHomeScreen(
                         attempts = uiState.attempts,
                         themeMode = themeMode,
                         onThemeModeSelected = onThemeModeSelected,
+                        hasPasswordProvider = authState.hasPasswordProvider,
                         isUpdatingProfile = authState.isUpdatingProfile,
                         onPickPhotoClick = { showPhotoSourceDialog = true },
                         onRemovePhotoClick = { authViewModel.updateProfilePhoto(null) },
-                        onEditProfileClick = {
-                            authViewModel.clearProfileFeedback()
-                            showEditProfileDialog = true
-                        },
-                        onResetPasswordClick = { showResetPasswordDialog = true },
+                        onEditProfileClick = onEditProfileClick,
+                        onChangePasswordClick = onChangePasswordClick,
                         onSignOutClick = { showLogoutConfirmDialog = true },
                         onDeleteAccountClick = {
                             authViewModel.clearProfileFeedback()
@@ -472,22 +486,10 @@ fun UserHomeScreen(
         )
     }
 
-    if (showResetPasswordDialog && currentUser != null) {
-        ResetPasswordConfirmDialog(
-            email = currentUser.email,
-            isSending = authState.isUpdatingProfile,
-            onDismiss = { showResetPasswordDialog = false },
-            onConfirm = {
-                authViewModel.sendPasswordResetEmail {
-                    showResetPasswordDialog = false
-                }
-            }
-        )
-    }
-
     if (showPhotoSourceDialog) {
         PhotoSourcePickerDialog(
-            hasExistingPhoto = !currentUser?.photoBase64.isNullOrBlank(),
+            photoBase64 = currentUser?.photoBase64,
+            name = currentUser?.name.orEmpty(),
             onTakePhotoClick = { cameraLauncher.launch(null) },
             onPickFromGalleryClick = {
                 photoPickerLauncher.launch(
@@ -513,6 +515,8 @@ fun UserHomeScreen(
         DeleteAccountConfirmDialog(
             isDeleting = authState.isUpdatingProfile,
             errorMessage = authState.profileError,
+            hasPasswordProvider = authState.hasPasswordProvider,
+            onForgotPasswordClick = { onForgotPasswordClick(currentUser?.email.orEmpty()) },
             onConfirmDelete = { password ->
                 authViewModel.deleteAccount(password) {
                     showDeleteAccountDialog = false
@@ -526,21 +530,32 @@ fun UserHomeScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun UserQuizzesTab(
     uiState: UserHomeUiState,
+    onSearchModeSelected: (HomeSearchMode) -> Unit,
     onAdminIdInputChanged: (String) -> Unit,
+    onDirectQuizIdInputChanged: (String) -> Unit,
     onSearchByAdminIdClick: () -> Unit,
+    onJoinByQuizCodeClick: () -> Unit,
     onSearchRecentAdminClick: (String) -> Unit,
+    onTogglePinAdminClick: (String) -> Unit,
     onRemoveRecentAdminClick: (String) -> Unit,
     onClearRecentAdminsClick: () -> Unit,
     onCategorySelected: (String) -> Unit,
+    onStatusFilterSelected: (QuizStatusFilter) -> Unit,
+    onRefreshQuizzes: () -> Unit,
     onClearAdminSearch: () -> Unit,
-    onQuizStartRequested: (Quiz) -> Unit
+    onQuizStartRequested: (Quiz) -> Unit,
+    onAttemptReviewClick: (String) -> Unit,
+    onSeeAllHistoryClick: () -> Unit
 ) {
     val attemptsByQuiz = remember(uiState.attempts) {
         uiState.attempts.associateBy { it.quizId }
+    }
+    var howItWorksExpanded by remember(uiState.attempts.isEmpty()) {
+        mutableStateOf(uiState.attempts.isEmpty())
     }
 
     Column(
@@ -552,7 +567,7 @@ private fun UserQuizzesTab(
 
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(20.dp),
             elevation = CardDefaults.cardElevation(
                 defaultElevation = if (MaterialTheme.quzzyExtras.isDark) 0.dp else 2.dp
             )
@@ -561,87 +576,75 @@ private fun UserQuizzesTab(
                 modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = "Find Quizzes by Admin ID",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
+                SearchModeSegmentedToggle(
+                    selectedMode = uiState.searchMode,
+                    onModeSelected = onSearchModeSelected
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CompactSearchBar(
-                        query = uiState.adminIdInput,
-                        onQueryChange = onAdminIdInputChanged,
-                        placeholder = "ADM-XXXXXXXX",
-                        leadingIcon = Icons.Default.Badge,
-                        onSearch = onSearchByAdminIdClick,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Button(
-                        onClick = onSearchByAdminIdClick,
-                        shape = RoundedCornerShape(14.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                        modifier = Modifier.height(46.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = "Find quizzes",
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Find")
-                    }
-                }
 
-                if (uiState.recentAdminIds.isNotEmpty() && uiState.activeAdminId == null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                if (uiState.searchMode == HomeSearchMode.ADMIN_ID) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CompactSearchBar(
+                            query = uiState.adminIdInput,
+                            onQueryChange = onAdminIdInputChanged,
+                            placeholder = "ADM-XXXXXXXX",
+                            leadingIcon = Icons.Default.Badge,
+                            onSearch = onSearchByAdminIdClick,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = onSearchByAdminIdClick,
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp),
+                            modifier = Modifier.height(46.dp)
                         ) {
-                            Text(
-                                text = "Recent Admins",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Find quizzes",
+                                modifier = Modifier.size(18.dp)
                             )
-                            Text(
-                                text = "Clear",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.clickable(onClick = onClearRecentAdminsClick)
-                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Find")
                         }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CompactSearchBar(
+                            query = uiState.directQuizIdInput,
+                            onQueryChange = onDirectQuizIdInputChanged,
+                            placeholder = "QZ-XXXXXX",
+                            leadingIcon = Icons.Rounded.Bolt,
+                            onSearch = onJoinByQuizCodeClick,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = onJoinByQuizCodeClick,
+                            enabled = !uiState.isFindingByQuizCode,
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp),
+                            modifier = Modifier.height(46.dp)
                         ) {
-                            uiState.recentAdminIds.forEach { recentId ->
-                                InputChip(
-                                    selected = false,
-                                    onClick = { onSearchRecentAdminClick(recentId) },
-                                    label = {
-                                        Text(
-                                            text = recentId,
-                                            fontFamily = FontFamily.Monospace,
-                                            style = MaterialTheme.typography.labelMedium
-                                        )
-                                    },
-                                    trailingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = "Remove $recentId",
-                                            modifier = Modifier
-                                                .size(16.dp)
-                                                .clickable { onRemoveRecentAdminClick(recentId) }
-                                        )
-                                    }
+                            if (uiState.isFindingByQuizCode) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary
                                 )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.PlayArrow,
+                                    contentDescription = "Join quiz",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Join")
                             }
                         }
                     }
@@ -677,20 +680,37 @@ private fun UserQuizzesTab(
             }
         }
 
-        if (uiState.availableCategories.isNotEmpty() && uiState.activeAdminId != null) {
+        if (uiState.activeAdminId != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
                     .padding(top = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                uiState.availableCategories.forEach { category ->
+                QuizStatusFilter.entries.forEach { status ->
                     FilterChip(
-                        selected = uiState.selectedCategory.equals(category, ignoreCase = true),
-                        onClick = { onCategorySelected(category) },
-                        label = { Text(category) }
+                        selected = uiState.statusFilter == status,
+                        onClick = { onStatusFilterSelected(status) },
+                        label = { Text(status.label) }
                     )
+                }
+                if (uiState.availableCategories.isNotEmpty()) {
+                    uiState.availableCategories.filter { it != "All" }.forEach { category ->
+                        FilterChip(
+                            selected = uiState.selectedCategory.equals(category, ignoreCase = true),
+                            onClick = {
+                                val next = if (uiState.selectedCategory.equals(category, ignoreCase = true)) {
+                                    "All"
+                                } else {
+                                    category
+                                }
+                                onCategorySelected(next)
+                            },
+                            label = { Text(category) }
+                        )
+                    }
                 }
             }
         }
@@ -710,95 +730,120 @@ private fun UserQuizzesTab(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
-                            .padding(vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                            .padding(bottom = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        StaggeredEntrance(index = 0) {
-                            GradientHeroCard(cornerRadius = 22.dp) {
-                                Column(
-                                    modifier = Modifier.padding(18.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Text(
-                                        text = "How Quzzy Works",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                    HowItWorksStep("1", "Enter your Admin ID above to view their live quizzes.")
-                                    HowItWorksStep("2", "Unlock a quiz using the unique Quiz ID from your admin.")
-                                    HowItWorksStep("3", "Complete it once, check your score & review every answer.")
-                                }
+                        if (uiState.attempts.isNotEmpty()) {
+                            StaggeredEntrance(index = 0) {
+                                LearnerPerformanceHeroCard(
+                                    totalAttempts = uiState.attempts.size,
+                                    averagePercent = uiState.averagePercent,
+                                    bestPercent = uiState.bestPercent,
+                                    passRatePercent = uiState.passRatePercent,
+                                    passStreak = uiState.currentPassStreak,
+                                    scoreTrend = uiState.recentScoreTrend
+                                )
+                            }
+                        } else {
+                            StaggeredEntrance(index = 0) {
+                                NewLearnerWelcomeCard()
+                            }
+                        }
+
+                        if (uiState.orderedSavedAdminIds.isNotEmpty()) {
+                            StaggeredEntrance(index = 1) {
+                                SavedAdminsCarousel(
+                                    adminIds = uiState.orderedSavedAdminIds,
+                                    pinnedAdminIds = uiState.pinnedAdminIds,
+                                    onAdminClick = onSearchRecentAdminClick,
+                                    onTogglePinClick = onTogglePinAdminClick,
+                                    onRemoveClick = onRemoveRecentAdminClick,
+                                    onClearAllClick = onClearRecentAdminsClick
+                                )
                             }
                         }
 
                         if (uiState.attempts.isNotEmpty()) {
-                            StaggeredEntrance(index = 1) {
-                                val avg = uiState.attempts.mapNotNull {
-                                    if (it.totalQuestions > 0) computePercentage(it.score, it.totalQuestions) else null
-                                }.average().let { if (it.isNaN()) 0 else kotlin.math.round(it).toInt() }
-                                Card(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(18.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(16.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(
-                                                imageVector = Icons.Default.EmojiEvents,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.tertiary,
-                                                modifier = Modifier.size(28.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(12.dp))
-                                            Column {
-                                                Text(
-                                                    text = "Keep your momentum going!",
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                                Text(
-                                                    text = "${uiState.attempts.size} completed • $avg% average",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                            StaggeredEntrance(index = 2) {
+                                AchievementBadgesStrip(badges = uiState.badges)
                             }
+
+                            StaggeredEntrance(index = 3) {
+                                RecentResultsSection(
+                                    attempts = uiState.recentAttempts,
+                                    onAttemptClick = onAttemptReviewClick,
+                                    onSeeAllClick = onSeeAllHistoryClick
+                                )
+                            }
+                        }
+
+                        StaggeredEntrance(index = 4) {
+                            CollapsibleHowItWorksCard(
+                                expanded = howItWorksExpanded,
+                                onToggleExpanded = { howItWorksExpanded = !howItWorksExpanded }
+                            )
                         }
                     }
                 }
 
                 uiState.quizzes.isEmpty() -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(24.dp),
-                        contentAlignment = Alignment.Center
+                    PullToRefreshBox(
+                        isRefreshing = uiState.isRefreshing,
+                        onRefresh = onRefreshQuizzes,
+                        modifier = Modifier.fillMaxSize()
                     ) {
-                        Text(
-                            text = "No published quizzes found for ${uiState.activeAdminId}.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "No published quizzes found for ${uiState.activeAdminId}.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+
+                uiState.filteredQuizzes.isEmpty() -> {
+                    PullToRefreshBox(
+                        isRefreshing = uiState.isRefreshing,
+                        onRefresh = onRefreshQuizzes,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "No quizzes match the selected filters.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 }
 
                 else -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    PullToRefreshBox(
+                        isRefreshing = uiState.isRefreshing,
+                        onRefresh = onRefreshQuizzes,
+                        modifier = Modifier.fillMaxSize()
                     ) {
-                        itemsIndexed(uiState.filteredQuizzes, key = { _, q -> q.id }) { index, quiz ->
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            itemsIndexed(uiState.filteredQuizzes, key = { _, q -> q.id }) { index, quiz ->
                             val existingAttempt = attemptsByQuiz[quiz.id]
                             val isAttempted = existingAttempt != null
                             val accentColor = if (isAttempted) {
@@ -818,20 +863,18 @@ private fun UserQuizzesTab(
                                         defaultElevation = if (MaterialTheme.quzzyExtras.isDark) 0.dp else 2.dp
                                     )
                                 ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(IntrinsicSize.Min)
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .width(5.dp)
-                                                .fillMaxHeight()
+                                                .fillMaxWidth()
+                                                .height(4.dp)
                                                 .background(accentColor)
                                         )
                                         Column(
                                             modifier = Modifier
-                                                .weight(1f)
+                                                .fillMaxWidth()
                                                 .padding(14.dp)
                                         ) {
                                             Row(
@@ -892,10 +935,10 @@ private fun UserQuizzesTab(
 
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.End,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                if (isAttempted) {
+                                                if (isAttempted && existingAttempt != null) {
                                                     OutlinedButton(
                                                         onClick = { onQuizStartRequested(quiz) },
                                                         shape = RoundedCornerShape(12.dp)
@@ -907,7 +950,13 @@ private fun UserQuizzesTab(
                                                             modifier = Modifier.size(18.dp)
                                                         )
                                                         Spacer(modifier = Modifier.width(6.dp))
-                                                        Text("Completed")
+                                                        Text("Done")
+                                                    }
+                                                    FilledTonalButton(
+                                                        onClick = { onAttemptReviewClick(existingAttempt.id) },
+                                                        shape = RoundedCornerShape(12.dp)
+                                                    ) {
+                                                        Text("Review Answers")
                                                     }
                                                 } else {
                                                     FilledTonalButton(
@@ -926,38 +975,11 @@ private fun UserQuizzesTab(
                                 }
                             }
                         }
+                        }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun HowItWorksStep(number: String, text: String) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Surface(
-            modifier = Modifier.size(24.dp),
-            shape = RoundedCornerShape(50),
-            color = Color.White.copy(alpha = 0.22f)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = number,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-            }
-        }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
-            color = Color.White.copy(alpha = 0.92f)
-        )
     }
 }
 
@@ -967,11 +989,12 @@ private fun UserProfileTab(
     attempts: List<QuizAttempt>,
     themeMode: ThemeMode,
     onThemeModeSelected: (ThemeMode) -> Unit,
+    hasPasswordProvider: Boolean,
     isUpdatingProfile: Boolean,
     onPickPhotoClick: () -> Unit,
     onRemovePhotoClick: () -> Unit,
     onEditProfileClick: () -> Unit,
-    onResetPasswordClick: () -> Unit,
+    onChangePasswordClick: () -> Unit,
     onSignOutClick: () -> Unit,
     onDeleteAccountClick: () -> Unit
 ) {
@@ -988,56 +1011,21 @@ private fun UserProfileTab(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        GradientHeroCard {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                ProfileAvatar(
-                    photoBase64 = user?.photoBase64,
-                    name = user?.name.orEmpty(),
-                    size = 92.dp,
-                    containerColor = Color.White,
-                    contentColor = Color(0xFF4F46E5),
-                    isUpdating = isUpdatingProfile,
-                    onEditPhotoClick = onPickPhotoClick
-                )
-                if (!user?.photoBase64.isNullOrBlank()) {
-                    TextButton(
-                        onClick = onRemovePhotoClick,
-                        enabled = !isUpdatingProfile
-                    ) {
-                        Text(
-                            "Remove Photo",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.9f)
-                        )
-                    }
-                } else {
-                    Spacer(modifier = Modifier.height(10.dp))
-                }
-                Text(
-                    text = user?.name.orEmpty().ifBlank { "Learner" },
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = Color.White.copy(alpha = 0.2f)
-                ) {
-                    Text(
-                        text = "Quiz User",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                    )
-                }
-            }
-        }
+        ProfileAccountHeroCard(
+            photoBase64 = user?.photoBase64,
+            name = user?.name.orEmpty().ifBlank { "Learner" },
+            roleLabel = "Quiz User",
+            email = user?.email.orEmpty(),
+            mobileNumber = user?.mobileNumber.orEmpty(),
+            memberSinceText = if ((user?.createdAt ?: 0L) > 0L) {
+                formatTimestamp(user?.createdAt ?: 0L)
+            } else {
+                null
+            },
+            isUpdatingProfile = isUpdatingProfile,
+            onPickPhotoClick = onPickPhotoClick,
+            onEditProfileClick = onEditProfileClick
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1060,87 +1048,58 @@ private fun UserProfileTab(
             )
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Account Details",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    TextButton(onClick = onEditProfileClick) {
-                        Text("Edit")
-                    }
-                }
-
-                ProfileDetailRow(
-                    icon = Icons.Default.Email,
-                    label = "Email",
-                    value = user?.email.orEmpty()
-                )
-                ProfileDetailRow(
-                    icon = Icons.Default.Phone,
-                    label = "Mobile",
-                    value = user?.mobileNumber.orEmpty().ifBlank { "Not provided" }
-                )
-                ProfileDetailRow(
-                    icon = Icons.Default.CalendarMonth,
-                    label = "Member Since",
-                    value = formatTimestamp(user?.createdAt ?: 0L)
-                )
-            }
-        }
-
         AppearanceSettingsCard(
             themeMode = themeMode,
             onThemeModeSelected = onThemeModeSelected
         )
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Security & Access",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                ProfileSettingsRow(
+                    icon = Icons.Default.Edit,
+                    title = "Update Profile",
+                    subtitle = "Edit your name, mobile number & photo",
+                    onClick = onEditProfileClick
                 )
-                OutlinedButton(
-                    onClick = onResetPasswordClick,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Send Password Reset Email")
-                }
-                OutlinedButton(
-                    onClick = onSignOutClick,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Sign Out")
-                }
-                OutlinedButton(
-                    onClick = onDeleteAccountClick,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Delete Account")
-                }
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                ProfileSettingsRow(
+                    icon = Icons.Default.LockReset,
+                    title = if (hasPasswordProvider) "Change Password" else "Create Password",
+                    subtitle = if (hasPasswordProvider) {
+                        "Update password using your current password"
+                    } else {
+                        "Set a password for email sign-in too"
+                    },
+                    onClick = onChangePasswordClick
+                )
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                ProfileSettingsRow(
+                    icon = Icons.AutoMirrored.Filled.Logout,
+                    title = "Sign Out",
+                    subtitle = "Log out of this account",
+                    tint = MaterialTheme.colorScheme.secondary,
+                    showChevron = false,
+                    onClick = onSignOutClick
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                ProfileSettingsRow(
+                    icon = Icons.Default.DeleteForever,
+                    title = "Delete Account",
+                    subtitle = "Permanently remove your account & data",
+                    tint = MaterialTheme.colorScheme.error,
+                    showChevron = false,
+                    onClick = onDeleteAccountClick
+                )
             }
         }
     }

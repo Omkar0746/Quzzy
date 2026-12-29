@@ -19,6 +19,9 @@ data class AuthUiState(
     val successMessage: String? = null,
     val profileFeedback: String? = null,
     val profileError: String? = null,
+    val hasPasswordProvider: Boolean = true,
+    val pendingPasswordSetup: Boolean = false,
+    val resetEmailSent: Boolean = false,
     val registrationCompleted: Boolean = false,
     val currentUser: User? = null
 )

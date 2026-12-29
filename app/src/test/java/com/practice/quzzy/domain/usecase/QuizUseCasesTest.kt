@@ -34,6 +34,9 @@ class QuizUseCasesTest {
         override suspend fun getQuizById(quizId: String): Resource<Quiz> =
             Resource.Error("Not implemented")
 
+        override suspend fun findQuizByCode(quizCode: String): Resource<Quiz?> =
+            Resource.Success(null)
+
         override suspend fun createQuiz(quiz: Quiz): Resource<String> = Resource.Success("q1")
 
         override suspend fun updateQuiz(quiz: Quiz): Resource<Unit> = Resource.Success(Unit)

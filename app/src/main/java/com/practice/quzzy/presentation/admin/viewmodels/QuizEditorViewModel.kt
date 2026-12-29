@@ -22,8 +22,11 @@ data class QuizEditorUiState(
     val title: String = "",
     val description: String = "",
     val category: String = "",
-    val durationMinutes: String = "10",
-    val passingScorePercent: Int = 50,
+    val durationMinutes: String = "15",
+    val passingScoreInput: String = "50",
+    val shuffleQuestions: Boolean = false,
+    val showAnswersAfterSubmit: Boolean = true,
+    val proctoringEnabled: Boolean = true,
     val isPublished: Boolean = false,
     val questionCount: Int = 0,
     val createdBy: String = "",
@@ -35,6 +38,8 @@ data class QuizEditorUiState(
     val errorMessage: String? = null
 ) {
     val isEditMode: Boolean get() = !quizId.isNullOrBlank()
+    val parsedPassingScore: Int get() = passingScoreInput.toIntOrNull()?.coerceIn(1, 100) ?: 50
+    val parsedDurationMinutes: Int get() = durationMinutes.toIntOrNull() ?: 0
 }
 
 @HiltViewModel
@@ -71,7 +76,10 @@ class QuizEditorViewModel @Inject constructor(
                             description = quiz.description,
                             category = quiz.category,
                             durationMinutes = quiz.durationMinutes.toString(),
-                            passingScorePercent = quiz.passingScorePercent,
+                            passingScoreInput = quiz.passingScorePercent.toString(),
+                            shuffleQuestions = quiz.shuffleQuestions,
+                            showAnswersAfterSubmit = quiz.showAnswersAfterSubmit,
+                            proctoringEnabled = quiz.proctoringEnabled,
                             isPublished = quiz.isPublished,
                             questionCount = quiz.questionCount,
                             createdBy = quiz.createdBy,
@@ -103,21 +111,51 @@ class QuizEditorViewModel @Inject constructor(
     }
 
     fun onDurationChanged(value: String) {
-        if (value.all { it.isDigit() }) {
+        if (value.length <= 3 && value.all { it.isDigit() }) {
             _uiState.update { it.copy(durationMinutes = value, errorMessage = null) }
         }
     }
 
-    fun onPassingScoreChanged(percent: Int) {
-        _uiState.update { it.copy(passingScorePercent = percent.coerceIn(10, 100)) }
+    fun onPassingScoreChanged(value: String) {
+        if (value.length <= 3 && value.all { it.isDigit() }) {
+            _uiState.update { it.copy(passingScoreInput = value, errorMessage = null) }
+        }
+    }
+
+    fun onShuffleQuestionsChanged(enabled: Boolean) {
+        _uiState.update { it.copy(shuffleQuestions = enabled) }
+    }
+
+    fun onShowAnswersChanged(enabled: Boolean) {
+        _uiState.update { it.copy(showAnswersAfterSubmit = enabled) }
+    }
+
+    fun onProctoringChanged(enabled: Boolean) {
+        _uiState.update { it.copy(proctoringEnabled = enabled) }
     }
 
     fun saveQuiz(adminUserId: String, adminCode: String = "") {
         val state = _uiState.value
         val duration = state.durationMinutes.toIntOrNull() ?: 0
-        if (state.category.isBlank()) {
-            _uiState.update { it.copy(errorMessage = "Please enter a category.") }
-            return
+        val passing = state.passingScoreInput.toIntOrNull() ?: 0
+
+        when {
+            state.title.isBlank() -> {
+                _uiState.update { it.copy(errorMessage = "Please enter a quiz title.") }
+                return
+            }
+            state.category.isBlank() -> {
+                _uiState.update { it.copy(errorMessage = "Please enter a category.") }
+                return
+            }
+            duration !in 1..300 -> {
+                _uiState.update { it.copy(errorMessage = "Duration must be between 1 and 300 minutes.") }
+                return
+            }
+            passing !in 1..100 -> {
+                _uiState.update { it.copy(errorMessage = "Passing mark must be between 1% and 100%.") }
+                return
+            }
         }
 
         val quiz = Quiz(
@@ -127,7 +165,10 @@ class QuizEditorViewModel @Inject constructor(
             description = state.description.trim(),
             category = state.category.trim(),
             durationMinutes = duration,
-            passingScorePercent = state.passingScorePercent,
+            passingScorePercent = passing,
+            shuffleQuestions = state.shuffleQuestions,
+            showAnswersAfterSubmit = state.showAnswersAfterSubmit,
+            proctoringEnabled = state.proctoringEnabled,
             createdBy = if (state.createdBy.isNotBlank()) state.createdBy else adminUserId,
             adminId = if (state.adminId.isNotBlank()) state.adminId else adminCode,
             questionCount = state.questionCount,

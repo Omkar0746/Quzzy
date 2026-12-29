@@ -148,6 +148,31 @@ class QuizRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun findQuizByCode(quizCode: String): Resource<Quiz?> =
+        withContext(dispatchers.io) {
+            if (!firebaseConfigChecker.isConfigured()) {
+                return@withContext Resource.Error(FirebaseConfigChecker.NOT_CONFIGURED_MESSAGE)
+            }
+            try {
+                val normalizedCode = quizCode.trim().uppercase()
+                val snapshot = firestore.get()
+                    .collection(FirestoreConstants.QUIZZES_COLLECTION)
+                    .whereEqualTo(FirestoreConstants.FIELD_QUIZ_CODE, normalizedCode)
+                    .whereEqualTo(FirestoreConstants.FIELD_IS_PUBLISHED, true)
+                    .limit(1)
+                    .get()
+                    .await()
+                val quiz = snapshot.documents.firstOrNull()
+                    ?.toObject(QuizDto::class.java)
+                    ?.toDomain()
+                Resource.Success(quiz)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Resource.Error(e.localizedMessage ?: "Failed to look up Quiz ID.", e)
+            }
+        }
+
     override suspend fun createQuiz(quiz: Quiz): Resource<String> = withContext(dispatchers.io) {
         if (!firebaseConfigChecker.isConfigured()) {
             return@withContext Resource.Error(FirebaseConfigChecker.NOT_CONFIGURED_MESSAGE)
