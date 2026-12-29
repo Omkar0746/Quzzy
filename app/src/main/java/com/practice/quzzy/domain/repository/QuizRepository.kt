@@ -17,6 +17,8 @@ interface QuizRepository {
 
     suspend fun getQuizById(quizId: String): Resource<Quiz>
 
+    suspend fun findQuizByCode(quizCode: String): Resource<Quiz?>
+
     suspend fun createQuiz(quiz: Quiz): Resource<String>
 
     suspend fun updateQuiz(quiz: Quiz): Resource<Unit>

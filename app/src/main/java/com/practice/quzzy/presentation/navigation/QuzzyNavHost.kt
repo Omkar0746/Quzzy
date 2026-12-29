@@ -33,10 +33,14 @@ import com.practice.quzzy.presentation.admin.screens.AdminDashboardScreen
 import com.practice.quzzy.presentation.admin.screens.ManageQuestionsScreen
 import com.practice.quzzy.presentation.admin.screens.QuizEditorScreen
 import com.practice.quzzy.presentation.admin.screens.QuizResultsDetailScreen
+import com.practice.quzzy.presentation.auth.screens.CreatePasswordScreen
+import com.practice.quzzy.presentation.auth.screens.ForgotPasswordScreen
 import com.practice.quzzy.presentation.auth.screens.LoginScreen
 import com.practice.quzzy.presentation.auth.screens.RegisterScreen
 import com.practice.quzzy.presentation.auth.viewmodels.AuthViewModel
 import com.practice.quzzy.presentation.components.FloatingQuzzyLogo
+import com.practice.quzzy.presentation.profile.screens.ChangePasswordScreen
+import com.practice.quzzy.presentation.profile.screens.EditProfileScreen
 import com.practice.quzzy.presentation.review.screens.AttemptReviewScreen
 import com.practice.quzzy.presentation.user.screens.QuizPlayerScreen
 import com.practice.quzzy.presentation.user.screens.UserHomeScreen
@@ -72,20 +76,33 @@ fun QuzzyNavHost(
         return
     }
 
-    LaunchedEffect(authState.currentUser) {
+    LaunchedEffect(authState.currentUser, authState.pendingPasswordSetup) {
         val currentUser = authState.currentUser
         val currentRoute = navController.currentDestination?.route ?: return@LaunchedEffect
-        val isOnAuthScreen =
-            currentRoute == Screen.Login.route || currentRoute == Screen.Register.route
+        val isPublicAuthRoute = currentRoute == Screen.Login.route ||
+            currentRoute == Screen.Register.route ||
+            currentRoute.startsWith("forgot_password")
 
-        if (currentUser == null && !isOnAuthScreen) {
+        if (currentUser == null && !isPublicAuthRoute) {
             navController.navigate(Screen.Login.route) {
                 popUpTo(0) { inclusive = true }
                 launchSingleTop = true
             }
         } else if (currentUser != null) {
+            if (authState.pendingPasswordSetup) {
+                if (currentRoute != Screen.CreatePassword.route) {
+                    navController.navigate(Screen.CreatePassword.route) {
+                        popUpTo(0) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
+                return@LaunchedEffect
+            }
+
             val expectedPrefix = if (currentUser.role == UserRole.ADMIN) "admin/" else "user/"
-            val isSharedRoute = currentRoute.startsWith("review/")
+            val isSharedRoute = currentRoute.startsWith("review/") ||
+                currentRoute.startsWith("profile/") ||
+                currentRoute.startsWith("forgot_password")
             if (!isSharedRoute && !currentRoute.startsWith(expectedPrefix)) {
                 val targetRoute = if (currentUser.role == UserRole.ADMIN) {
                     Screen.AdminDashboard.route
@@ -100,10 +117,11 @@ fun QuzzyNavHost(
         }
     }
 
-    val startDestination = when (authState.currentUser?.role) {
-        UserRole.ADMIN -> Screen.AdminDashboard.route
-        UserRole.USER -> Screen.UserHome.route
-        null -> Screen.Login.route
+    val startDestination = when {
+        authState.currentUser == null -> Screen.Login.route
+        authState.pendingPasswordSetup -> Screen.CreatePassword.route
+        authState.currentUser?.role == UserRole.ADMIN -> Screen.AdminDashboard.route
+        else -> Screen.UserHome.route
     }
 
     NavHost(
@@ -137,16 +155,17 @@ fun QuzzyNavHost(
     ) {
         composable(Screen.Login.route) {
             LoginScreen(
-                onToggleTheme = onToggleTheme,
                 onNavigateToRegister = {
                     navController.navigate(Screen.Register.route)
+                },
+                onNavigateToForgotPassword = { email ->
+                    navController.navigate(Screen.ForgotPassword.createRoute(email))
                 }
             )
         }
 
         composable(Screen.Register.route) {
             RegisterScreen(
-                onToggleTheme = onToggleTheme,
                 onRegistrationSuccess = {
                     navController.popBackStack(Screen.Login.route, inclusive = false)
                 },
@@ -156,11 +175,59 @@ fun QuzzyNavHost(
             )
         }
 
+        composable(
+            route = Screen.ForgotPassword.route,
+            arguments = listOf(
+                navArgument(Screen.ForgotPassword.ARG_EMAIL) {
+                    type = NavType.StringType
+                    defaultValue = ""
+                }
+            )
+        ) { backStackEntry ->
+            val prefillEmail = backStackEntry.arguments?.getString(Screen.ForgotPassword.ARG_EMAIL).orEmpty()
+            ForgotPasswordScreen(
+                prefillEmail = prefillEmail,
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Screen.CreatePassword.route) {
+            CreatePasswordScreen(
+                onFinished = {
+                    val target = if (authState.currentUser?.role == UserRole.ADMIN) {
+                        Screen.AdminDashboard.route
+                    } else {
+                        Screen.UserHome.route
+                    }
+                    navController.navigate(target) {
+                        popUpTo(0) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
+            )
+        }
+
+        composable(Screen.EditProfile.route) {
+            EditProfileScreen(
+                onProfileSaved = { navController.popBackStack() },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Screen.ChangePassword.route) {
+            ChangePasswordScreen(
+                onForgotPasswordClick = { email ->
+                    navController.navigate(Screen.ForgotPassword.createRoute(email))
+                },
+                onPasswordUpdated = { navController.popBackStack() },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
         composable(Screen.AdminDashboard.route) {
             AdminDashboardScreen(
                 themeMode = themeMode,
                 onThemeModeSelected = onThemeModeSelected,
-                onToggleTheme = onToggleTheme,
                 onCreateQuizClick = {
                     navController.navigate(Screen.QuizEditor.createRoute("new"))
                 },
@@ -175,6 +242,15 @@ fun QuzzyNavHost(
                 },
                 onAttemptClick = { attemptId ->
                     navController.navigate(Screen.AttemptReview.createRoute(attemptId))
+                },
+                onEditProfileClick = {
+                    navController.navigate(Screen.EditProfile.route)
+                },
+                onChangePasswordClick = {
+                    navController.navigate(Screen.ChangePassword.route)
+                },
+                onForgotPasswordClick = { email ->
+                    navController.navigate(Screen.ForgotPassword.createRoute(email))
                 }
             )
         }
@@ -226,12 +302,20 @@ fun QuzzyNavHost(
             UserHomeScreen(
                 themeMode = themeMode,
                 onThemeModeSelected = onThemeModeSelected,
-                onToggleTheme = onToggleTheme,
                 onQuizUnlocked = { quizId, shift ->
                     navController.navigate(Screen.QuizPlayer.createRoute(quizId, shift.name))
                 },
                 onAttemptClick = { attemptId ->
                     navController.navigate(Screen.AttemptReview.createRoute(attemptId))
+                },
+                onEditProfileClick = {
+                    navController.navigate(Screen.EditProfile.route)
+                },
+                onChangePasswordClick = {
+                    navController.navigate(Screen.ChangePassword.route)
+                },
+                onForgotPasswordClick = { email ->
+                    navController.navigate(Screen.ForgotPassword.createRoute(email))
                 }
             )
         }

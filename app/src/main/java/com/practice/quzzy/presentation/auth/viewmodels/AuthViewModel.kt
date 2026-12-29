@@ -2,10 +2,14 @@ package com.practice.quzzy.presentation.auth.viewmodels
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.practice.quzzy.core.common.AppPreferences
 import com.practice.quzzy.core.common.Resource
 import com.practice.quzzy.core.firebase.FirebaseConfigChecker
 import com.practice.quzzy.domain.model.UserRole
+import com.practice.quzzy.domain.repository.AuthRepository
+import com.practice.quzzy.domain.usecase.auth.ChangePasswordUseCase
 import com.practice.quzzy.domain.usecase.auth.ContinueWithGoogleUseCase
+import com.practice.quzzy.domain.usecase.auth.CreatePasswordUseCase
 import com.practice.quzzy.domain.usecase.auth.DeleteAccountUseCase
 import com.practice.quzzy.domain.usecase.auth.LoginUseCase
 import com.practice.quzzy.domain.usecase.auth.LogoutUseCase
@@ -32,7 +36,11 @@ class AuthViewModel @Inject constructor(
     private val updateProfileUseCase: UpdateProfileUseCase,
     private val updateProfilePhotoUseCase: UpdateProfilePhotoUseCase,
     private val sendPasswordResetEmailUseCase: SendPasswordResetEmailUseCase,
+    private val createPasswordUseCase: CreatePasswordUseCase,
+    private val changePasswordUseCase: ChangePasswordUseCase,
     private val deleteAccountUseCase: DeleteAccountUseCase,
+    private val authRepository: AuthRepository,
+    private val appPreferences: AppPreferences,
     private val firebaseConfigChecker: FirebaseConfigChecker
 ) : ViewModel() {
 
@@ -43,19 +51,47 @@ class AuthViewModel @Inject constructor(
 
     init {
         observeSession()
+        observePendingPasswordSetup()
+    }
+
+    private fun observePendingPasswordSetup() {
+        viewModelScope.launch {
+            appPreferences.pendingPasswordSetupUid.collect { pendingUid ->
+                _uiState.update { state ->
+                    val needs = !pendingUid.isNullOrBlank() && state.currentUser?.id == pendingUid
+                    state.copy(pendingPasswordSetup = needs)
+                }
+            }
+        }
     }
 
     private fun observeSession() {
         viewModelScope.launch {
             observeCurrentUserUseCase().collect { user ->
+                val hasPassword = if (user != null) authRepository.hasPasswordProvider() else true
+                val pendingUid = appPreferences.pendingPasswordSetupUid.value
                 _uiState.update { state ->
                     state.copy(
                         currentUser = user,
+                        hasPasswordProvider = hasPassword,
+                        pendingPasswordSetup = user != null && pendingUid == user.id,
                         isCheckingSession = false
                     )
                 }
             }
         }
+    }
+
+    fun refreshPasswordProviderStatus() {
+        viewModelScope.launch {
+            val hasPassword = authRepository.hasPasswordProvider()
+            _uiState.update { it.copy(hasPasswordProvider = hasPassword) }
+        }
+    }
+
+    fun skipCreatePasswordSetup() {
+        appPreferences.setPendingPasswordSetupUid(null)
+        _uiState.update { it.copy(pendingPasswordSetup = false, profileError = null) }
     }
 
     fun onRoleSelected(role: UserRole) {
@@ -105,6 +141,92 @@ class AuthViewModel @Inject constructor(
 
     fun consumeRegistrationCompleted() {
         _uiState.update { it.copy(registrationCompleted = false) }
+    }
+
+    fun resetForgotPasswordState() {
+        _uiState.update { it.copy(resetEmailSent = false, errorMessage = null, successMessage = null) }
+    }
+
+    fun sendForgotPasswordEmail(email: String) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(isLoading = true, errorMessage = null, successMessage = null, resetEmailSent = false)
+            }
+            when (val result = sendPasswordResetEmailUseCase(email)) {
+                is Resource.Success -> _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        email = email.trim(),
+                        resetEmailSent = true,
+                        successMessage = "Password reset link sent to ${email.trim()}. Please check your inbox and Spam/Junk folder."
+                    )
+                }
+
+                is Resource.Error -> _uiState.update {
+                    it.copy(isLoading = false, errorMessage = result.message, resetEmailSent = false)
+                }
+
+                Resource.Loading -> Unit
+            }
+        }
+    }
+
+    fun createPassword(newPassword: String, confirmPassword: String, onSuccess: () -> Unit) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(isUpdatingProfile = true, profileError = null, profileFeedback = null)
+            }
+            when (val result = createPasswordUseCase(newPassword, confirmPassword)) {
+                is Resource.Success -> {
+                    appPreferences.setPendingPasswordSetupUid(null)
+                    _uiState.update {
+                        it.copy(
+                            isUpdatingProfile = false,
+                            hasPasswordProvider = true,
+                            pendingPasswordSetup = false,
+                            profileFeedback = "Password created! You can now sign in with email & password too."
+                        )
+                    }
+                    onSuccess()
+                }
+
+                is Resource.Error -> _uiState.update {
+                    it.copy(isUpdatingProfile = false, profileError = result.message)
+                }
+
+                Resource.Loading -> Unit
+            }
+        }
+    }
+
+    fun changePassword(
+        currentPassword: String,
+        newPassword: String,
+        confirmPassword: String,
+        onSuccess: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(isUpdatingProfile = true, profileError = null, profileFeedback = null)
+            }
+            when (val result = changePasswordUseCase(currentPassword, newPassword, confirmPassword)) {
+                is Resource.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isUpdatingProfile = false,
+                            profileFeedback = "Password changed successfully!"
+                        )
+                    }
+                    onSuccess()
+                }
+
+                is Resource.Error -> _uiState.update {
+                    it.copy(isUpdatingProfile = false, profileError = result.message)
+                }
+
+                Resource.Loading -> Unit
+            }
+        }
     }
 
     fun signIn() {
@@ -191,10 +313,15 @@ class AuthViewModel @Inject constructor(
             }
             when (val result = continueWithGoogleUseCase(idToken, selectedRole)) {
                 is Resource.Success -> {
+                    val user = result.data
+                    val hasPassword = authRepository.hasPasswordProvider()
+                    val pendingUid = appPreferences.pendingPasswordSetupUid.value
                     _uiState.update {
                         it.copy(
                             isGoogleLoading = false,
-                            currentUser = result.data,
+                            currentUser = user,
+                            hasPasswordProvider = hasPassword,
+                            pendingPasswordSetup = pendingUid == user.id,
                             password = "",
                             confirmPassword = "",
                             errorMessage = null,
@@ -328,6 +455,7 @@ class AuthViewModel @Inject constructor(
 
     fun signOut() {
         viewModelScope.launch {
+            appPreferences.setPendingPasswordSetupUid(null)
             logoutUseCase()
             _uiState.update {
                 AuthUiState(

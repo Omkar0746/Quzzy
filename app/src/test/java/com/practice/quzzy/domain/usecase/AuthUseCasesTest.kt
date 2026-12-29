@@ -112,6 +112,16 @@ class AuthUseCasesTest {
         override suspend fun sendPasswordResetEmail(email: String): Resource<Unit> =
             Resource.Success(Unit)
 
+        override suspend fun hasPasswordProvider(): Boolean = true
+
+        override suspend fun createPasswordForCurrentUser(newPassword: String): Resource<Unit> =
+            Resource.Success(Unit)
+
+        override suspend fun changePassword(
+            currentPassword: String,
+            newPassword: String
+        ): Resource<Unit> = Resource.Success(Unit)
+
         override suspend fun deleteAccount(password: String): Resource<Unit> {
             storedUser = null
             return Resource.Success(Unit)
@@ -226,5 +236,24 @@ class AuthUseCasesTest {
         val useCase = ContinueWithGoogleUseCase(FakeAuthRepository())
         val result = useCase("valid-token", UserRole.ADMIN)
         assertTrue(result is Resource.Error)
+    }
+
+    @Test
+    fun createPasswordUseCase_validatesLengthAndMatch() = runBlocking {
+        val useCase = com.practice.quzzy.domain.usecase.auth.CreatePasswordUseCase(FakeAuthRepository())
+        assertTrue(useCase("", "") is Resource.Error)
+        assertTrue(useCase("12345", "12345") is Resource.Error)
+        assertTrue(useCase("secret1", "secret2") is Resource.Error)
+        assertTrue(useCase("secret1", "secret1") is Resource.Success)
+    }
+
+    @Test
+    fun changePasswordUseCase_validatesCurrentNewAndMatch() = runBlocking {
+        val useCase = com.practice.quzzy.domain.usecase.auth.ChangePasswordUseCase(FakeAuthRepository())
+        assertTrue(useCase("", "newpass1", "newpass1") is Resource.Error)
+        assertTrue(useCase("oldpass", "oldpass", "oldpass") is Resource.Error)
+        assertTrue(useCase("oldpass", "123", "123") is Resource.Error)
+        assertTrue(useCase("oldpass", "newpass1", "newpass2") is Resource.Error)
+        assertTrue(useCase("oldpass", "newpass1", "newpass1") is Resource.Success)
     }
 }

@@ -2,9 +2,15 @@ package com.practice.quzzy.data.repository
 
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import com.practice.quzzy.core.common.AdminIdGenerator
+import com.practice.quzzy.core.common.AppPreferences
 import com.practice.quzzy.core.common.DispatchersProvider
 import com.practice.quzzy.core.common.Resource
 import com.practice.quzzy.core.constants.FirestoreConstants
@@ -16,11 +22,9 @@ import com.practice.quzzy.domain.model.UserRole
 import com.practice.quzzy.domain.repository.AuthRepository
 import dagger.Lazy
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -31,6 +35,7 @@ class AuthRepositoryImpl @Inject constructor(
     private val firebaseAuth: Lazy<FirebaseAuth>,
     private val firestore: Lazy<FirebaseFirestore>,
     private val firebaseConfigChecker: FirebaseConfigChecker,
+    private val appPreferences: AppPreferences,
     private val dispatchers: DispatchersProvider
 ) : AuthRepository {
 
@@ -50,27 +55,31 @@ class AuthRepositoryImpl @Inject constructor(
         }
 
         val auth = firebaseAuth.get()
-        var profileJob: Job? = null
+        val db = firestore.get()
+        var profileRegistration: ListenerRegistration? = null
 
         val listener = FirebaseAuth.AuthStateListener { state ->
             if (isRegistering) return@AuthStateListener
-            profileJob?.cancel()
+            profileRegistration?.remove()
+            profileRegistration = null
+
             val firebaseUser = state.currentUser
             if (firebaseUser == null) {
                 trySend(null)
             } else {
-                profileJob = launch(dispatchers.io) {
-                    val user = fetchUserProfile(firebaseUser.uid)
-                    if (!isRegistering) {
+                profileRegistration = db.collection(FirestoreConstants.USERS_COLLECTION)
+                    .document(firebaseUser.uid)
+                    .addSnapshotListener { snapshot, error ->
+                        if (isRegistering || error != null) return@addSnapshotListener
+                        val user = snapshot?.toObject(UserDto::class.java)?.toDomain()
                         trySend(user)
                     }
-                }
             }
         }
 
         auth.addAuthStateListener(listener)
         awaitClose {
-            profileJob?.cancel()
+            profileRegistration?.remove()
             auth.removeAuthStateListener(listener)
         }
     }
@@ -235,6 +244,14 @@ class AuthRepositoryImpl @Inject constructor(
                 .set(userDto)
                 .await()
 
+            // Flag newly created Google accounts so they are guided to CreatePasswordScreen immediately.
+            val hasPassword = firebaseUser.providerData.any {
+                it.providerId == EmailAuthProvider.PROVIDER_ID
+            }
+            if (!hasPassword) {
+                appPreferences.setPendingPasswordSetupUid(uid)
+            }
+
             Resource.Success(userDto.toDomain())
         } catch (e: CancellationException) {
             throw e
@@ -322,14 +339,115 @@ class AuthRepositoryImpl @Inject constructor(
                 return@withContext Resource.Error(FirebaseConfigChecker.NOT_CONFIGURED_MESSAGE)
             }
             try {
-                firebaseAuth.get().sendPasswordResetEmail(email).await()
+                firebaseAuth.get().sendPasswordResetEmail(email.trim()).await()
                 Resource.Success(Unit)
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: FirebaseAuthInvalidUserException) {
+                Resource.Error("No account found with this email address.")
+            } catch (_: FirebaseAuthInvalidCredentialsException) {
+                Resource.Error("Please enter a valid email address.")
             } catch (e: Exception) {
-                Resource.Error(e.localizedMessage ?: "Failed to send password reset email.", e)
+                val msg = e.localizedMessage.orEmpty()
+                val friendly = when {
+                    msg.contains("TOO_MANY_ATTEMPTS", ignoreCase = true) ||
+                        msg.contains("too many", ignoreCase = true) ->
+                        "Too many reset requests. Please wait a few minutes and try again."
+                    msg.contains("network", ignoreCase = true) ->
+                        "Network error. Please check your internet connection."
+                    else -> msg.ifBlank { "Failed to send password reset email." }
+                }
+                Resource.Error(friendly, e)
             }
         }
+
+    override suspend fun hasPasswordProvider(): Boolean = withContext(dispatchers.io) {
+        if (!firebaseConfigChecker.isConfigured()) return@withContext true
+        val user = firebaseAuth.get().currentUser ?: return@withContext false
+        user.providerData.any { it.providerId == EmailAuthProvider.PROVIDER_ID }
+    }
+
+    override suspend fun createPasswordForCurrentUser(newPassword: String): Resource<Unit> =
+        withContext(dispatchers.io) {
+            if (!firebaseConfigChecker.isConfigured()) {
+                return@withContext Resource.Error(FirebaseConfigChecker.NOT_CONFIGURED_MESSAGE)
+            }
+            val firebaseUser = firebaseAuth.get().currentUser
+                ?: return@withContext Resource.Error("No signed-in user found.")
+            val email = firebaseUser.email
+                ?: return@withContext Resource.Error("Account email is unavailable.")
+            val uid = firebaseUser.uid
+            try {
+                val alreadyHasPassword = firebaseUser.providerData.any {
+                    it.providerId == EmailAuthProvider.PROVIDER_ID
+                }
+                if (alreadyHasPassword) {
+                    firebaseUser.updatePassword(newPassword).await()
+                } else {
+                    val credential = EmailAuthProvider.getCredential(email, newPassword)
+                    firebaseUser.linkWithCredential(credential).await()
+                }
+                if (appPreferences.pendingPasswordSetupUid.value == uid) {
+                    appPreferences.setPendingPasswordSetupUid(null)
+                }
+                Resource.Success(Unit)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: FirebaseAuthUserCollisionException) {
+                if (appPreferences.pendingPasswordSetupUid.value == uid) {
+                    appPreferences.setPendingPasswordSetupUid(null)
+                }
+                Resource.Error("A password credential is already linked to this account.")
+            } catch (_: FirebaseAuthRecentLoginRequiredException) {
+                Resource.Error("For security, please sign out and sign in again before setting a password.")
+            } catch (e: Exception) {
+                Resource.Error(e.localizedMessage ?: "Failed to create password.", e)
+            }
+        }
+
+    override suspend fun changePassword(
+        currentPassword: String,
+        newPassword: String
+    ): Resource<Unit> = withContext(dispatchers.io) {
+        if (!firebaseConfigChecker.isConfigured()) {
+            return@withContext Resource.Error(FirebaseConfigChecker.NOT_CONFIGURED_MESSAGE)
+        }
+        val firebaseUser = firebaseAuth.get().currentUser
+            ?: return@withContext Resource.Error("No signed-in user found.")
+        val email = firebaseUser.email
+            ?: return@withContext Resource.Error("Account email is unavailable.")
+        val hasPassword = firebaseUser.providerData.any {
+            it.providerId == EmailAuthProvider.PROVIDER_ID
+        }
+        if (!hasPassword) {
+            return@withContext Resource.Error(
+                "No password is set for this account yet. Use Create Password instead."
+            )
+        }
+        try {
+            val credential = EmailAuthProvider.getCredential(email, currentPassword)
+            firebaseUser.reauthenticate(credential).await()
+            firebaseUser.updatePassword(newPassword).await()
+            Resource.Success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: FirebaseAuthInvalidCredentialsException) {
+            Resource.Error("Current password is incorrect.")
+        } catch (_: FirebaseAuthRecentLoginRequiredException) {
+            Resource.Error("Session expired. Please sign in again and retry.")
+        } catch (e: Exception) {
+            val msg = e.localizedMessage.orEmpty()
+            val friendly = if (msg.contains("INVALID_LOGIN_CREDENTIALS", ignoreCase = true) ||
+                msg.contains("wrong password", ignoreCase = true) ||
+                msg.contains("incorrect", ignoreCase = true)
+            ) {
+                "Current password is incorrect."
+            } else {
+                msg.ifBlank { "Failed to change password." }
+            }
+            Resource.Error(friendly, e)
+        }
+    }
 
     override suspend fun deleteAccount(password: String): Resource<Unit> =
         withContext(dispatchers.io) {
@@ -344,17 +462,21 @@ class AuthRepositoryImpl @Inject constructor(
             val hasPasswordProvider = firebaseUser.providerData.any {
                 it.providerId == EmailAuthProvider.PROVIDER_ID
             }
-            if (!hasPasswordProvider) {
-                return@withContext Resource.Error(
-                    "This account uses Google Sign-In and does not have a password to confirm deletion."
-                )
-            }
             val uid = firebaseUser.uid
 
             try {
-                // Re-authenticate first so Firebase permits permanent account deletion.
-                val credential = EmailAuthProvider.getCredential(email, password)
-                firebaseUser.reauthenticate(credential).await()
+                if (hasPasswordProvider) {
+                    if (password.isBlank()) {
+                        return@withContext Resource.Error("Please enter your password to confirm deletion.")
+                    }
+                    // Re-authenticate first so Firebase permits permanent account deletion.
+                    val credential = EmailAuthProvider.getCredential(email, password)
+                    firebaseUser.reauthenticate(credential).await()
+                } else {
+                    if (!password.trim().equals("DELETE", ignoreCase = true)) {
+                        return@withContext Resource.Error("Please type DELETE to confirm permanent removal.")
+                    }
+                }
 
                 val db = firestore.get()
                 val userAttempts = db.collection(FirestoreConstants.ATTEMPTS_COLLECTION)
@@ -375,12 +497,17 @@ class AuthRepositoryImpl @Inject constructor(
 
                 // Permanently delete Firebase Auth user record.
                 firebaseUser.delete().await()
+                appPreferences.setPendingPasswordSetupUid(null)
                 Resource.Success(Unit)
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: FirebaseAuthRecentLoginRequiredException) {
+                Resource.Error("For security, please sign out and sign in again before deleting your account.")
+            } catch (_: FirebaseAuthInvalidCredentialsException) {
+                Resource.Error("Incorrect password. Please try again.")
             } catch (e: Exception) {
                 Resource.Error(
-                    e.localizedMessage ?: "Failed to delete account. Please verify your password.",
+                    e.localizedMessage ?: "Failed to delete account. Please verify your details.",
                     e
                 )
             }

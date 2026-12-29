@@ -151,13 +151,13 @@ import com.practice.quzzy.presentation.components.LogoutConfirmDialog
 import com.practice.quzzy.presentation.components.MiniStatTile
 import com.practice.quzzy.presentation.components.PerformanceSummaryCard
 import com.practice.quzzy.presentation.components.PhotoSourcePickerDialog
+import com.practice.quzzy.presentation.components.ProfileAccountHeroCard
 import com.practice.quzzy.presentation.components.ProfileAvatar
 import com.practice.quzzy.presentation.components.ProfileDetailRow
+import com.practice.quzzy.presentation.components.ProfileSettingsRow
 import com.practice.quzzy.presentation.components.ProfileStatCard
 import com.practice.quzzy.presentation.components.QuzzyLogo
-import com.practice.quzzy.presentation.components.ResetPasswordConfirmDialog
 import com.practice.quzzy.presentation.components.StaggeredEntrance
-import com.practice.quzzy.presentation.components.ThemeToggleIconButton
 import com.practice.quzzy.presentation.components.shareText
 import com.practice.quzzy.ui.theme.ThemeMode
 import com.practice.quzzy.ui.theme.quzzyExtras
@@ -171,12 +171,14 @@ import kotlin.math.round
 fun AdminDashboardScreen(
     themeMode: ThemeMode,
     onThemeModeSelected: (ThemeMode) -> Unit,
-    onToggleTheme: (isCurrentlyDark: Boolean) -> Unit,
     onCreateQuizClick: () -> Unit,
     onEditQuizClick: (String) -> Unit,
     onManageQuestionsClick: (String) -> Unit,
     onResultQuizClick: (String) -> Unit,
     onAttemptClick: (String) -> Unit,
+    onEditProfileClick: () -> Unit,
+    onChangePasswordClick: () -> Unit,
+    onForgotPasswordClick: (email: String) -> Unit,
     modifier: Modifier = Modifier,
     adminViewModel: AdminDashboardViewModel = hiltViewModel(),
     authViewModel: AuthViewModel = hiltViewModel()
@@ -310,15 +312,6 @@ fun AdminDashboardScreen(
                             )
                         }
                     }
-                },
-                actions = {
-                    ThemeToggleIconButton(onToggle = onToggleTheme)
-                    IconButton(onClick = { showLogoutConfirmDialog = true }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Logout,
-                            contentDescription = "Sign out"
-                        )
-                    }
                 }
             )
         },
@@ -443,16 +436,14 @@ fun AdminDashboardScreen(
                         totalQuizzes = uiState.quizzes.size,
                         publishedQuizzes = uiState.quizzes.count { it.isPublished },
                         totalAttempts = uiState.activeAttempts.size,
+                        hasPasswordProvider = authState.hasPasswordProvider,
                         themeMode = themeMode,
                         onThemeModeSelected = onThemeModeSelected,
                         isUpdatingProfile = isUpdatingProfile,
                         onPickPhotoClick = { showPhotoSourceDialog = true },
                         onRemovePhotoClick = { onUpdateProfilePhoto(null) },
-                        onEditProfileClick = {
-                            onClearProfileFeedback()
-                            showEditProfileDialog = true
-                        },
-                        onResetPasswordClick = { showResetPasswordDialog = true },
+                        onEditProfileClick = onEditProfileClick,
+                        onChangePasswordClick = onChangePasswordClick,
                         onCopyAdminId = { adminId -> copyToClipboard("Admin ID", adminId) },
                         onShareAdminId = { adminId ->
                             shareText(
@@ -510,22 +501,10 @@ fun AdminDashboardScreen(
         )
     }
 
-    if (showResetPasswordDialog && currentUser != null) {
-        ResetPasswordConfirmDialog(
-            email = currentUser.email,
-            isSending = isUpdatingProfile,
-            onDismiss = { showResetPasswordDialog = false },
-            onConfirm = {
-                onSendPasswordReset {
-                    showResetPasswordDialog = false
-                }
-            }
-        )
-    }
-
     if (showPhotoSourceDialog) {
         PhotoSourcePickerDialog(
-            hasExistingPhoto = !currentUser?.photoBase64.isNullOrBlank(),
+            photoBase64 = currentUser?.photoBase64,
+            name = currentUser?.name.orEmpty(),
             onTakePhotoClick = { cameraLauncher.launch(null) },
             onPickFromGalleryClick = {
                 photoPickerLauncher.launch(
@@ -551,6 +530,8 @@ fun AdminDashboardScreen(
         DeleteAccountConfirmDialog(
             isDeleting = isUpdatingProfile,
             errorMessage = profileError,
+            hasPasswordProvider = authState.hasPasswordProvider,
+            onForgotPasswordClick = { onForgotPasswordClick(currentUser?.email.orEmpty()) },
             onConfirmDelete = { password ->
                 onDeleteAccount(password) {
                     showDeleteAccountDialog = false
@@ -570,13 +551,14 @@ private fun AdminProfileTab(
     totalQuizzes: Int,
     publishedQuizzes: Int,
     totalAttempts: Int,
+    hasPasswordProvider: Boolean,
     themeMode: ThemeMode,
     onThemeModeSelected: (ThemeMode) -> Unit,
     isUpdatingProfile: Boolean,
     onPickPhotoClick: () -> Unit,
     onRemovePhotoClick: () -> Unit,
     onEditProfileClick: () -> Unit,
-    onResetPasswordClick: () -> Unit,
+    onChangePasswordClick: () -> Unit,
     onCopyAdminId: (String) -> Unit,
     onShareAdminId: (String) -> Unit,
     onSignOutClick: () -> Unit,
@@ -589,56 +571,21 @@ private fun AdminProfileTab(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        GradientHeroCard {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                ProfileAvatar(
-                    photoBase64 = user?.photoBase64,
-                    name = user?.name.orEmpty(),
-                    size = 92.dp,
-                    containerColor = Color.White,
-                    contentColor = Color(0xFF4F46E5),
-                    isUpdating = isUpdatingProfile,
-                    onEditPhotoClick = onPickPhotoClick
-                )
-                if (!user?.photoBase64.isNullOrBlank()) {
-                    TextButton(
-                        onClick = onRemovePhotoClick,
-                        enabled = !isUpdatingProfile
-                    ) {
-                        Text(
-                            "Remove Photo",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.9f)
-                        )
-                    }
-                } else {
-                    Spacer(modifier = Modifier.height(10.dp))
-                }
-                Text(
-                    text = user?.name.orEmpty().ifBlank { "Admin" },
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = Color.White.copy(alpha = 0.2f)
-                ) {
-                    Text(
-                        text = "Administrator",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                    )
-                }
-            }
-        }
+        ProfileAccountHeroCard(
+            photoBase64 = user?.photoBase64,
+            name = user?.name.orEmpty().ifBlank { "Admin" },
+            roleLabel = "Administrator",
+            email = user?.email.orEmpty(),
+            mobileNumber = user?.mobileNumber.orEmpty(),
+            memberSinceText = if ((user?.createdAt ?: 0L) > 0L) {
+                formatTimestamp(user?.createdAt ?: 0L)
+            } else {
+                null
+            },
+            isUpdatingProfile = isUpdatingProfile,
+            onPickPhotoClick = onPickPhotoClick,
+            onEditProfileClick = onEditProfileClick
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -723,95 +670,59 @@ private fun AdminProfileTab(
             }
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Account Details",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    TextButton(onClick = onEditProfileClick) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Edit")
-                    }
-                }
-                ProfileDetailRow(
-                    icon = Icons.Default.Person,
-                    label = "Full Name / Username",
-                    value = user?.name.orEmpty().ifBlank { "—" }
-                )
-                ProfileDetailRow(
-                    icon = Icons.Default.Email,
-                    label = "Email",
-                    value = user?.email.orEmpty().ifBlank { "—" }
-                )
-                ProfileDetailRow(
-                    icon = Icons.Default.Phone,
-                    label = "Mobile Number",
-                    value = user?.mobileNumber.orEmpty().ifBlank { "Not provided" }
-                )
-                if ((user?.createdAt ?: 0L) > 0L) {
-                    ProfileDetailRow(
-                        icon = Icons.Default.CalendarMonth,
-                        label = "Member Since",
-                        value = formatTimestamp(user?.createdAt ?: 0L)
-                    )
-                }
-            }
-        }
-
         AppearanceSettingsCard(
             themeMode = themeMode,
             onThemeModeSelected = onThemeModeSelected
         )
 
-        OutlinedButton(
-            onClick = onResetPasswordClick,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp)
         ) {
-            Icon(Icons.Default.LockReset, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Send Password Reset Email")
+            Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                ProfileSettingsRow(
+                    icon = Icons.Default.Edit,
+                    title = "Update Profile",
+                    subtitle = "Edit your name, mobile number & photo",
+                    onClick = onEditProfileClick
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                ProfileSettingsRow(
+                    icon = Icons.Default.LockReset,
+                    title = if (hasPasswordProvider) "Change Password" else "Create Password",
+                    subtitle = if (hasPasswordProvider) {
+                        "Update password using your current password"
+                    } else {
+                        "Set a password for email sign-in too"
+                    },
+                    onClick = onChangePasswordClick
+                )
+            }
         }
 
-        OutlinedButton(
-            onClick = onSignOutClick,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp)
         ) {
-            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Sign Out")
-        }
-
-        OutlinedButton(
-            onClick = onDeleteAccountClick,
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = MaterialTheme.colorScheme.error
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-        ) {
-            Icon(Icons.Default.DeleteForever, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Delete Account")
+            Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                ProfileSettingsRow(
+                    icon = Icons.AutoMirrored.Filled.Logout,
+                    title = "Sign Out",
+                    subtitle = "Log out of this admin account",
+                    tint = MaterialTheme.colorScheme.secondary,
+                    showChevron = false,
+                    onClick = onSignOutClick
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                ProfileSettingsRow(
+                    icon = Icons.Default.DeleteForever,
+                    title = "Delete Account",
+                    subtitle = "Permanently remove your account & data",
+                    tint = MaterialTheme.colorScheme.error,
+                    showChevron = false,
+                    onClick = onDeleteAccountClick
+                )
+            }
         }
     }
 }

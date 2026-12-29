@@ -1,6 +1,5 @@
 package com.practice.quzzy.presentation.admin.screens
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,21 +18,25 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Grade
 import androidx.compose.material.icons.rounded.Quiz
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -41,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -49,9 +53,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.practice.quzzy.presentation.admin.viewmodels.QuizEditorViewModel
 import com.practice.quzzy.presentation.auth.viewmodels.AuthViewModel
-import com.practice.quzzy.presentation.components.InfoBadgePill
 import com.practice.quzzy.presentation.components.quzzyTextFieldColors
-import com.practice.quzzy.ui.theme.quzzyExtras
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,10 +66,6 @@ fun QuizEditorScreen(
 ) {
     val uiState by editorViewModel.uiState.collectAsStateWithLifecycle()
     val authState by authViewModel.uiState.collectAsStateWithLifecycle()
-
-    val categoryPresets = listOf("Android", "Kotlin", "Mobile", "Web", "General", "Math", "Science")
-    val durationPresets = listOf("5", "10", "15", "30", "60")
-    val passingPresets = listOf(40, 50, 60, 75)
 
     LaunchedEffect(uiState.savedQuizId) {
         val savedId = uiState.savedQuizId ?: return@LaunchedEffect
@@ -108,148 +106,156 @@ fun QuizEditorScreen(
                 .padding(innerPadding)
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            OutlinedTextField(
-                value = uiState.title,
-                onValueChange = editorViewModel::onTitleChanged,
-                label = { Text("Quiz Title") },
-                placeholder = { Text("e.g. Kotlin Coroutines Mastery") },
-                leadingIcon = { Icon(Icons.Rounded.Quiz, contentDescription = null) },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = quzzyTextFieldColors(),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            OutlinedTextField(
-                value = uiState.category,
-                onValueChange = editorViewModel::onCategoryChanged,
-                label = { Text("Category") },
-                placeholder = { Text("e.g. Android, Kotlin, General") },
-                leadingIcon = { Icon(Icons.Rounded.Category, contentDescription = null) },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = quzzyTextFieldColors(),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                categoryPresets.forEach { preset ->
-                    FilterChip(
-                        selected = uiState.category.equals(preset, ignoreCase = true),
-                        onClick = { editorViewModel.onCategoryChanged(preset) },
-                        label = { Text(preset) }
-                    )
-                }
-            }
-
-            OutlinedTextField(
-                value = uiState.description,
-                onValueChange = editorViewModel::onDescriptionChanged,
-                label = { Text("Description") },
-                placeholder = { Text("Briefly describe what this quiz covers...") },
-                leadingIcon = { Icon(Icons.Rounded.Description, contentDescription = null) },
-                minLines = 3,
-                maxLines = 5,
-                shape = RoundedCornerShape(16.dp),
-                colors = quzzyTextFieldColors(),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            OutlinedTextField(
-                value = uiState.durationMinutes,
-                onValueChange = editorViewModel::onDurationChanged,
-                label = { Text("Duration (minutes)") },
-                placeholder = { Text("e.g. 10") },
-                leadingIcon = { Icon(Icons.Rounded.Timer, contentDescription = null) },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = quzzyTextFieldColors(),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Number,
-                    imeAction = ImeAction.Done
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                durationPresets.forEach { preset ->
-                    FilterChip(
-                        selected = uiState.durationMinutes == preset,
-                        onClick = { editorViewModel.onDurationChanged(preset) },
-                        label = { Text("${preset}m") }
-                    )
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Passing Score (%)",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    passingPresets.forEach { percent ->
-                        FilterChip(
-                            selected = uiState.passingScorePercent == percent,
-                            onClick = { editorViewModel.onPassingScoreChanged(percent) },
-                            label = { Text("$percent%") }
-                        )
-                    }
-                }
-            }
-
-            Surface(
+            Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.quzzyExtras.successContainer.copy(alpha = 0.65f)
+                shape = RoundedCornerShape(20.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    Text(
+                        text = "Quiz Details",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    OutlinedTextField(
+                        value = uiState.title,
+                        onValueChange = editorViewModel::onTitleChanged,
+                        label = { Text("Quiz Title") },
+                        placeholder = { Text("e.g. Kotlin Coroutines Test") },
+                        leadingIcon = { Icon(Icons.Rounded.Quiz, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = quzzyTextFieldColors(),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = uiState.category,
+                        onValueChange = editorViewModel::onCategoryChanged,
+                        label = { Text("Category") },
+                        placeholder = { Text("e.g. Android, Math, Science") },
+                        leadingIcon = { Icon(Icons.Rounded.Category, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = quzzyTextFieldColors(),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = uiState.description,
+                        onValueChange = editorViewModel::onDescriptionChanged,
+                        label = { Text("Instructions / Description") },
+                        placeholder = { Text("Briefly describe topics or exam rules...") },
+                        leadingIcon = { Icon(Icons.Rounded.Description, contentDescription = null) },
+                        minLines = 2,
+                        maxLines = 4,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = quzzyTextFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Timing & Scoring",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+
                     Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Image,
-                            contentDescription = null,
-                            tint = MaterialTheme.quzzyExtras.success,
-                            modifier = Modifier.size(18.dp)
+                        OutlinedTextField(
+                            value = uiState.durationMinutes,
+                            onValueChange = editorViewModel::onDurationChanged,
+                            label = { Text("Duration (min)") },
+                            placeholder = { Text("15") },
+                            leadingIcon = { Icon(Icons.Rounded.Timer, contentDescription = null) },
+                            supportingText = {
+                                Text(formatReadableDuration(uiState.parsedDurationMinutes))
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = quzzyTextFieldColors(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Next
+                            ),
+                            modifier = Modifier.weight(1f)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Image questions supported on Free Plan (compressed inline).",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface
+
+                        OutlinedTextField(
+                            value = uiState.passingScoreInput,
+                            onValueChange = editorViewModel::onPassingScoreChanged,
+                            label = { Text("Pass Mark (%)") },
+                            placeholder = { Text("50") },
+                            leadingIcon = { Icon(Icons.Rounded.Grade, contentDescription = null) },
+                            supportingText = {
+                                Text("Pass at ≥${uiState.parsedPassingScore}%")
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = quzzyTextFieldColors(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Done
+                            ),
+                            modifier = Modifier.weight(1f)
                         )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    InfoBadgePill(
-                        text = "FREE",
-                        containerColor = MaterialTheme.quzzyExtras.successContainer,
-                        contentColor = MaterialTheme.quzzyExtras.success
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                    Text(
+                        text = "Exam Options",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                    QuizOptionToggleRow(
+                        icon = Icons.Rounded.Shuffle,
+                        title = "Shuffle Questions",
+                        subtitle = "Randomize question order for each student",
+                        checked = uiState.shuffleQuestions,
+                        onCheckedChange = editorViewModel::onShuffleQuestionsChanged
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    QuizOptionToggleRow(
+                        icon = Icons.Rounded.Visibility,
+                        title = "Show Answers After Submit",
+                        subtitle = "Let students review correct answers on result screen",
+                        checked = uiState.showAnswersAfterSubmit,
+                        onCheckedChange = editorViewModel::onShowAnswersChanged
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    QuizOptionToggleRow(
+                        icon = Icons.Rounded.Shield,
+                        title = "Exam Proctoring",
+                        subtitle = "Block screenshots, copying & auto-submit on 2nd app switch",
+                        checked = uiState.proctoringEnabled,
+                        onCheckedChange = editorViewModel::onProctoringChanged
                     )
                 }
             }
@@ -259,11 +265,10 @@ fun QuizEditorScreen(
                 Text(
                     text = errorMsg,
                     color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
             }
-
-            Spacer(modifier = Modifier.height(4.dp))
 
             Button(
                 onClick = {
@@ -273,6 +278,7 @@ fun QuizEditorScreen(
                     )
                 },
                 enabled = !uiState.isSaving,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
@@ -287,6 +293,59 @@ fun QuizEditorScreen(
                     Text(if (uiState.isEditMode) "Save Changes" else "Create & Add Questions")
                 }
             }
+            Spacer(modifier = Modifier.height(8.dp))
         }
+    }
+}
+
+@Composable
+private fun QuizOptionToggleRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange
+        )
+    }
+}
+
+private fun formatReadableDuration(minutes: Int): String {
+    if (minutes <= 0) return "Enter 1–300"
+    val hrs = minutes / 60
+    val mins = minutes % 60
+    return when {
+        hrs == 0 -> "$mins min"
+        mins == 0 -> "$hrs hr"
+        else -> "$hrs hr $mins min"
     }
 }

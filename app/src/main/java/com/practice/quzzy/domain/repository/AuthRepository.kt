@@ -62,6 +62,12 @@ interface AuthRepository {
 
     suspend fun sendPasswordResetEmail(email: String): Resource<Unit>
 
+    suspend fun hasPasswordProvider(): Boolean
+
+    suspend fun createPasswordForCurrentUser(newPassword: String): Resource<Unit>
+
+    suspend fun changePassword(currentPassword: String, newPassword: String): Resource<Unit>
+
     suspend fun deleteAccount(password: String): Resource<Unit>
 
     suspend fun getCurrentUser(): Resource<User?>

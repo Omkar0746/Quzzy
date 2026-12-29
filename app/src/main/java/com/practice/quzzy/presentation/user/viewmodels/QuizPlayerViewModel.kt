@@ -123,11 +123,16 @@ class QuizPlayerViewModel @Inject constructor(
                         }
                     } else {
                         val totalSeconds = (quiz.durationMinutes * 60).coerceAtLeast(60)
+                        val preparedQuestions = if (quiz.shuffleQuestions) {
+                            questionsResult.data.shuffled()
+                        } else {
+                            questionsResult.data
+                        }
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
                                 quiz = quiz,
-                                questions = questionsResult.data,
+                                questions = preparedQuestions,
                                 remainingSeconds = totalSeconds
                             )
                         }
@@ -274,7 +279,9 @@ class QuizPlayerViewModel @Inject constructor(
 
     fun onAppBackgrounded() {
         val state = _uiState.value
-        val isExamActive = !state.isLoading &&
+        val proctoringOn = state.quiz?.proctoringEnabled ?: true
+        val isExamActive = proctoringOn &&
+            !state.isLoading &&
             !state.alreadyAttempted &&
             state.errorMessage == null &&
             state.submittedAttempt == null &&

@@ -3,6 +3,16 @@ package com.practice.quzzy.presentation.navigation
 sealed class Screen(val route: String) {
     data object Login : Screen("login")
     data object Register : Screen("register")
+    data object ForgotPassword : Screen("forgot_password?email={email}") {
+        const val ARG_EMAIL = "email"
+        fun createRoute(email: String = ""): String =
+            "forgot_password?email=${android.net.Uri.encode(email)}"
+    }
+    data object CreatePassword : Screen("create_password")
+
+    // Shared profile & security routes
+    data object EditProfile : Screen("profile/edit")
+    data object ChangePassword : Screen("profile/change_password")
 
     // Admin routes
     data object AdminDashboard : Screen("admin/dashboard")

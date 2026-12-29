@@ -63,7 +63,6 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RegisterScreen(
-    onToggleTheme: (isCurrentlyDark: Boolean) -> Unit,
     onRegistrationSuccess: () -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -98,9 +97,6 @@ fun RegisterScreen(
                             contentDescription = "Back"
                         )
                     }
-                },
-                actions = {
-                    ThemeToggleIconButton(onToggle = onToggleTheme)
                 }
             )
         }
