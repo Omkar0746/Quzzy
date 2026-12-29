@@ -1,4 +1,4 @@
-package com.practice.quzzy.presentation.admin
+package com.practice.quzzy.presentation.admin.screens
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -42,7 +42,6 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.rounded.EditNote
-import com.practice.quzzy.presentation.components.quzzyTextFieldColors
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -65,6 +64,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -79,10 +80,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.practice.quzzy.core.common.ImageUtils
 import com.practice.quzzy.core.common.formatQuestionCount
 import com.practice.quzzy.domain.model.Question
+import com.practice.quzzy.presentation.admin.viewmodels.ManageQuestionsUiState
+import com.practice.quzzy.presentation.admin.viewmodels.ManageQuestionsViewModel
 import com.practice.quzzy.presentation.components.InfoBadgePill
+import com.practice.quzzy.presentation.components.quzzyTextFieldColors
 import com.practice.quzzy.presentation.components.shareText
 import com.practice.quzzy.ui.theme.quzzyExtras
 import kotlinx.coroutines.Dispatchers
@@ -92,23 +98,11 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ManageQuestionsScreen(
-    uiState: ManageQuestionsUiState,
-    onOpenAddDialog: () -> Unit,
-    onOpenEditDialog: (Question) -> Unit,
-    onDismissQuestionDialog: () -> Unit,
-    onQuestionTextChanged: (String) -> Unit,
-    onOptionChanged: (Int, String) -> Unit,
-    onCorrectOptionSelected: (Int) -> Unit,
-    onSetProcessingImage: (Boolean) -> Unit,
-    onQuestionImageSelected: (String?) -> Unit,
-    onQuestionImageError: (String) -> Unit,
-    onSaveQuestionClick: () -> Unit,
-    onDeleteQuestionClick: (Question) -> Unit,
-    onTogglePublishClick: () -> Unit,
-    onClearFeedback: () -> Unit,
     onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    questionsViewModel: ManageQuestionsViewModel = hiltViewModel()
 ) {
+    val uiState by questionsViewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -117,15 +111,15 @@ fun ManageQuestionsScreen(
         contract = ActivityResultContracts.TakePicturePreview()
     ) { bitmap ->
         if (bitmap != null) {
-            onSetProcessingImage(true)
+            questionsViewModel.setProcessingImage(true)
             coroutineScope.launch {
                 val encoded = withContext(Dispatchers.IO) {
                     ImageUtils.encodeQuestionImageBitmapToBase64(bitmap)
                 }
                 if (encoded != null) {
-                    onQuestionImageSelected(encoded)
+                    questionsViewModel.onQuestionImageSelected(encoded)
                 } else {
-                    onQuestionImageError("Image is too large even after compression. Please pick a smaller image.")
+                    questionsViewModel.onQuestionImageError("Image is too large even after compression. Please pick a smaller image.")
                 }
             }
         }
@@ -135,15 +129,15 @@ fun ManageQuestionsScreen(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            onSetProcessingImage(true)
+            questionsViewModel.setProcessingImage(true)
             coroutineScope.launch {
                 val encoded = withContext(Dispatchers.IO) {
                     ImageUtils.encodeQuestionImageUriToBase64(context, uri)
                 }
                 if (encoded != null) {
-                    onQuestionImageSelected(encoded)
+                    questionsViewModel.onQuestionImageSelected(encoded)
                 } else {
-                    onQuestionImageError("Could not process image. Please try another picture.")
+                    questionsViewModel.onQuestionImageError("Could not process image. Please try another picture.")
                 }
             }
         }
@@ -151,11 +145,9 @@ fun ManageQuestionsScreen(
 
     LaunchedEffect(uiState.message, uiState.errorMessage) {
         if (!uiState.showQuestionDialog) {
-            val text = uiState.errorMessage ?: uiState.message
-            if (text != null) {
-                snackbarHostState.showSnackbar(text)
-                onClearFeedback()
-            }
+            val text = uiState.errorMessage ?: uiState.message ?: return@LaunchedEffect
+            snackbarHostState.showSnackbar(text)
+            questionsViewModel.clearFeedback()
         }
     }
 
@@ -184,7 +176,7 @@ fun ManageQuestionsScreen(
                 },
                 actions = {
                     val isPublished = uiState.quiz?.isPublished == true
-                    TextButton(onClick = onTogglePublishClick) {
+                    TextButton(onClick = questionsViewModel::togglePublishQuiz) {
                         Text(if (isPublished) "Unpublish" else "Publish")
                     }
                 }
@@ -192,7 +184,7 @@ fun ManageQuestionsScreen(
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = onOpenAddDialog,
+                onClick = questionsViewModel::openAddDialog,
                 icon = { Icon(Icons.Default.Add, contentDescription = null) },
                 text = { Text("Add Question") },
                 modifier = Modifier.semantics { contentDescription = "Add new question" }
@@ -372,8 +364,8 @@ fun ManageQuestionsScreen(
                                 QuestionCard(
                                     index = index,
                                     question = question,
-                                    onEditClick = { onOpenEditDialog(question) },
-                                    onDeleteClick = { onDeleteQuestionClick(question) }
+                                    onEditClick = { questionsViewModel.openEditDialog(question) },
+                                    onDeleteClick = { questionsViewModel.deleteQuestion(question) }
                                 )
                             }
                         }
@@ -386,18 +378,18 @@ fun ManageQuestionsScreen(
     if (uiState.showQuestionDialog) {
         QuestionEditorDialog(
             uiState = uiState,
-            onQuestionTextChanged = onQuestionTextChanged,
-            onOptionChanged = onOptionChanged,
-            onCorrectOptionSelected = onCorrectOptionSelected,
+            onQuestionTextChanged = questionsViewModel::onQuestionTextChanged,
+            onOptionChanged = questionsViewModel::onOptionChanged,
+            onCorrectOptionSelected = questionsViewModel::onCorrectOptionSelected,
             onPickGalleryClick = {
                 galleryLauncher.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                 )
             },
             onTakePhotoClick = { cameraLauncher.launch(null) },
-            onRemoveImageClick = { onQuestionImageSelected(null) },
-            onSaveClick = onSaveQuestionClick,
-            onDismiss = onDismissQuestionDialog
+            onRemoveImageClick = { questionsViewModel.onQuestionImageSelected(null) },
+            onSaveClick = questionsViewModel::saveQuestion,
+            onDismiss = questionsViewModel::dismissQuestionDialog
         )
     }
 }

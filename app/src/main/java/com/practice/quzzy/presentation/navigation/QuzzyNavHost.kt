@@ -20,8 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.practice.quzzy.presentation.components.FloatingQuzzyLogo
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -30,23 +29,17 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.practice.quzzy.domain.model.UserRole
-import com.practice.quzzy.presentation.admin.AdminDashboardScreen
-import com.practice.quzzy.presentation.admin.AdminDashboardViewModel
-import com.practice.quzzy.presentation.admin.ManageQuestionsScreen
-import com.practice.quzzy.presentation.admin.ManageQuestionsViewModel
-import com.practice.quzzy.presentation.admin.QuizEditorScreen
-import com.practice.quzzy.presentation.admin.QuizEditorViewModel
-import com.practice.quzzy.presentation.admin.QuizResultsDetailScreen
-import com.practice.quzzy.presentation.admin.QuizResultsDetailViewModel
-import com.practice.quzzy.presentation.auth.AuthViewModel
-import com.practice.quzzy.presentation.auth.LoginScreen
-import com.practice.quzzy.presentation.auth.RegisterScreen
-import com.practice.quzzy.presentation.review.AttemptReviewScreen
-import com.practice.quzzy.presentation.review.AttemptReviewViewModel
-import com.practice.quzzy.presentation.user.QuizPlayerScreen
-import com.practice.quzzy.presentation.user.QuizPlayerViewModel
-import com.practice.quzzy.presentation.user.UserHomeScreen
-import com.practice.quzzy.presentation.user.UserHomeViewModel
+import com.practice.quzzy.presentation.admin.screens.AdminDashboardScreen
+import com.practice.quzzy.presentation.admin.screens.ManageQuestionsScreen
+import com.practice.quzzy.presentation.admin.screens.QuizEditorScreen
+import com.practice.quzzy.presentation.admin.screens.QuizResultsDetailScreen
+import com.practice.quzzy.presentation.auth.screens.LoginScreen
+import com.practice.quzzy.presentation.auth.screens.RegisterScreen
+import com.practice.quzzy.presentation.auth.viewmodels.AuthViewModel
+import com.practice.quzzy.presentation.components.FloatingQuzzyLogo
+import com.practice.quzzy.presentation.review.screens.AttemptReviewScreen
+import com.practice.quzzy.presentation.user.screens.QuizPlayerScreen
+import com.practice.quzzy.presentation.user.screens.UserHomeScreen
 import com.practice.quzzy.ui.theme.ThemeMode
 
 @Composable
@@ -144,17 +137,8 @@ fun QuzzyNavHost(
     ) {
         composable(Screen.Login.route) {
             LoginScreen(
-                uiState = authState,
-                onRoleSelected = authViewModel::onRoleSelected,
-                onEmailChanged = authViewModel::onEmailChanged,
-                onPasswordChanged = authViewModel::onPasswordChanged,
-                onSignInClick = authViewModel::signIn,
-                onGoogleAuthToken = authViewModel::continueWithGoogle,
-                onGoogleAuthError = authViewModel::onGoogleAuthError,
                 onToggleTheme = onToggleTheme,
-                onClearSuccessMessage = authViewModel::clearMessages,
                 onNavigateToRegister = {
-                    authViewModel.clearMessages()
                     navController.navigate(Screen.Register.route)
                 }
             )
@@ -162,51 +146,21 @@ fun QuzzyNavHost(
 
         composable(Screen.Register.route) {
             RegisterScreen(
-                uiState = authState,
-                onNameChanged = authViewModel::onNameChanged,
-                onEmailChanged = authViewModel::onEmailChanged,
-                onMobileNumberChanged = authViewModel::onMobileNumberChanged,
-                onPasswordChanged = authViewModel::onPasswordChanged,
-                onConfirmPasswordChanged = authViewModel::onConfirmPasswordChanged,
-                onRegisterClick = authViewModel::registerAccount,
-                onGoogleAuthToken = authViewModel::continueWithGoogle,
-                onGoogleAuthError = authViewModel::onGoogleAuthError,
                 onToggleTheme = onToggleTheme,
                 onRegistrationSuccess = {
-                    authViewModel.consumeRegistrationCompleted()
                     navController.popBackStack(Screen.Login.route, inclusive = false)
                 },
                 onNavigateBack = {
-                    authViewModel.clearMessagesForBackToLogin()
                     navController.popBackStack()
                 }
             )
         }
 
         composable(Screen.AdminDashboard.route) {
-            val adminViewModel: AdminDashboardViewModel = hiltViewModel()
-            val adminState by adminViewModel.uiState.collectAsStateWithLifecycle()
-            val adminUid = authState.currentUser?.id.orEmpty()
-            val adminCode = authState.currentUser?.adminId.orEmpty()
-
-            LaunchedEffect(adminUid, adminCode) {
-                adminViewModel.bindAdmin(creatorUid = adminUid, adminId = adminCode)
-            }
-
             AdminDashboardScreen(
-                currentUser = authState.currentUser,
-                uiState = adminState,
-                isUpdatingProfile = authState.isUpdatingProfile,
-                profileFeedback = authState.profileFeedback,
-                profileError = authState.profileError,
                 themeMode = themeMode,
                 onThemeModeSelected = onThemeModeSelected,
                 onToggleTheme = onToggleTheme,
-                onTabSelected = adminViewModel::onTabSelected,
-                onQuizSearchQueryChanged = adminViewModel::onQuizSearchQueryChanged,
-                onResultsSearchQueryChanged = adminViewModel::onResultsSearchQueryChanged,
-                onQuizStatusFilterSelected = adminViewModel::onQuizStatusFilterSelected,
-                onReportFilterSelected = adminViewModel::onReportFilterSelected,
                 onCreateQuizClick = {
                     navController.navigate(Screen.QuizEditor.createRoute("new"))
                 },
@@ -216,22 +170,12 @@ fun QuzzyNavHost(
                 onManageQuestionsClick = { quizId ->
                     navController.navigate(Screen.ManageQuestions.createRoute(quizId))
                 },
-                onGenerateQuizCode = adminViewModel::generateQuizCode,
-                onTogglePublishQuiz = adminViewModel::togglePublishQuiz,
-                onRequestDeleteQuiz = adminViewModel::requestDeleteQuiz,
-                onConfirmDeleteQuiz = adminViewModel::confirmDeleteQuiz,
-                onDismissDeleteDialog = adminViewModel::dismissDeleteDialog,
                 onResultQuizClick = { quizId ->
                     navController.navigate(Screen.QuizResultsDetail.createRoute(quizId))
                 },
-                onToggleReportStatus = adminViewModel::toggleReportStatus,
-                onUpdateProfile = authViewModel::updateProfile,
-                onUpdateProfilePhoto = authViewModel::updateProfilePhoto,
-                onSendPasswordReset = authViewModel::sendPasswordResetEmail,
-                onDeleteAccount = authViewModel::deleteAccount,
-                onClearProfileFeedback = authViewModel::clearProfileFeedback,
-                onClearFeedback = adminViewModel::clearFeedback,
-                onSignOutClick = authViewModel::signOut
+                onAttemptClick = { attemptId ->
+                    navController.navigate(Screen.AttemptReview.createRoute(attemptId))
+                }
             )
         }
 
@@ -239,21 +183,7 @@ fun QuzzyNavHost(
             route = Screen.QuizEditor.route,
             arguments = listOf(navArgument(Screen.QuizEditor.ARG_QUIZ_ID) { type = NavType.StringType })
         ) {
-            val editorViewModel: QuizEditorViewModel = hiltViewModel()
-            val editorState by editorViewModel.uiState.collectAsStateWithLifecycle()
             QuizEditorScreen(
-                uiState = editorState,
-                onTitleChanged = editorViewModel::onTitleChanged,
-                onDescriptionChanged = editorViewModel::onDescriptionChanged,
-                onCategoryChanged = editorViewModel::onCategoryChanged,
-                onDurationChanged = editorViewModel::onDurationChanged,
-                onPassingScoreChanged = editorViewModel::onPassingScoreChanged,
-                onSaveClick = {
-                    editorViewModel.saveQuiz(
-                        adminUserId = authState.currentUser?.id.orEmpty(),
-                        adminCode = authState.currentUser?.adminId.orEmpty()
-                    )
-                },
                 onQuizSaved = { savedQuizId, isNew ->
                     if (isNew) {
                         navController.navigate(Screen.ManageQuestions.createRoute(savedQuizId)) {
@@ -273,23 +203,7 @@ fun QuzzyNavHost(
                 navArgument(Screen.ManageQuestions.ARG_QUIZ_ID) { type = NavType.StringType }
             )
         ) {
-            val questionsViewModel: ManageQuestionsViewModel = hiltViewModel()
-            val questionsState by questionsViewModel.uiState.collectAsStateWithLifecycle()
             ManageQuestionsScreen(
-                uiState = questionsState,
-                onOpenAddDialog = questionsViewModel::openAddDialog,
-                onOpenEditDialog = questionsViewModel::openEditDialog,
-                onDismissQuestionDialog = questionsViewModel::dismissQuestionDialog,
-                onQuestionTextChanged = questionsViewModel::onQuestionTextChanged,
-                onOptionChanged = questionsViewModel::onOptionChanged,
-                onCorrectOptionSelected = questionsViewModel::onCorrectOptionSelected,
-                onSetProcessingImage = questionsViewModel::setProcessingImage,
-                onQuestionImageSelected = questionsViewModel::onQuestionImageSelected,
-                onQuestionImageError = questionsViewModel::onQuestionImageError,
-                onSaveQuestionClick = questionsViewModel::saveQuestion,
-                onDeleteQuestionClick = questionsViewModel::deleteQuestion,
-                onTogglePublishClick = questionsViewModel::togglePublishQuiz,
-                onClearFeedback = questionsViewModel::clearFeedback,
                 onNavigateBack = { navController.popBackStack() }
             )
         }
@@ -300,76 +214,25 @@ fun QuzzyNavHost(
                 navArgument(Screen.QuizResultsDetail.ARG_QUIZ_ID) { type = NavType.StringType }
             )
         ) {
-            val detailViewModel: QuizResultsDetailViewModel = hiltViewModel()
-            val detailState by detailViewModel.uiState.collectAsStateWithLifecycle()
-            val adminCode = authState.currentUser?.adminId.orEmpty()
-
-            LaunchedEffect(adminCode) {
-                detailViewModel.bindAdmin(adminCode)
-            }
-
             QuizResultsDetailScreen(
-                uiState = detailState,
-                onShiftFilterSelected = detailViewModel::onShiftFilterSelected,
-                onSearchQueryChanged = detailViewModel::onSearchQueryChanged,
                 onAttemptClick = { attemptId ->
                     navController.navigate(Screen.AttemptReview.createRoute(attemptId))
                 },
-                onEditShiftClick = detailViewModel::openShiftEditDialog,
-                onDismissShiftDialog = detailViewModel::dismissShiftEditDialog,
-                onAssignShift = detailViewModel::assignShift,
-                onBuildCsv = detailViewModel::buildCsvReport,
-                onClearFeedback = detailViewModel::clearFeedback,
                 onNavigateBack = { navController.popBackStack() }
             )
         }
 
         composable(Screen.UserHome.route) {
-            val userViewModel: UserHomeViewModel = hiltViewModel()
-            val userState by userViewModel.uiState.collectAsStateWithLifecycle()
-            val userId = authState.currentUser?.id.orEmpty()
-
-            LaunchedEffect(userId) {
-                userViewModel.bindUser(userId)
-            }
-
             UserHomeScreen(
-                currentUser = authState.currentUser,
-                uiState = userState,
-                isUpdatingProfile = authState.isUpdatingProfile,
-                profileFeedback = authState.profileFeedback,
-                profileError = authState.profileError,
                 themeMode = themeMode,
                 onThemeModeSelected = onThemeModeSelected,
                 onToggleTheme = onToggleTheme,
-                onTabSelected = userViewModel::onTabSelected,
-                onAdminIdInputChanged = userViewModel::onAdminIdInputChanged,
-                onSearchByAdminIdClick = userViewModel::searchQuizzesByAdminId,
-                onSearchRecentAdminClick = userViewModel::searchWithAdminId,
-                onRemoveRecentAdminClick = userViewModel::removeRecentAdminId,
-                onClearRecentAdminsClick = userViewModel::clearRecentAdminIds,
-                onCategorySelected = userViewModel::onCategorySelected,
-                onClearAdminSearch = userViewModel::clearAdminSearch,
-                onQuizStartRequested = userViewModel::onQuizStartRequested,
-                onQuizCodeInputChanged = userViewModel::onQuizCodeInputChanged,
-                onShiftSelected = userViewModel::onShiftSelected,
-                onVerifyAndStartQuiz = userViewModel::verifyAndStartQuiz,
-                onDismissQuizCodeDialog = userViewModel::dismissQuizCodeDialog,
-                onDismissAlreadyAttemptedDialog = userViewModel::dismissAlreadyAttemptedDialog,
-                onQuizUnlocked = { quizId ->
-                    val shift = userState.unlockedShift.name
-                    userViewModel.consumeUnlockedQuiz()
-                    navController.navigate(Screen.QuizPlayer.createRoute(quizId, shift))
+                onQuizUnlocked = { quizId, shift ->
+                    navController.navigate(Screen.QuizPlayer.createRoute(quizId, shift.name))
                 },
                 onAttemptClick = { attemptId ->
                     navController.navigate(Screen.AttemptReview.createRoute(attemptId))
-                },
-                onUpdateProfile = authViewModel::updateProfile,
-                onUpdateProfilePhoto = authViewModel::updateProfilePhoto,
-                onSendPasswordReset = authViewModel::sendPasswordResetEmail,
-                onDeleteAccount = authViewModel::deleteAccount,
-                onClearProfileFeedback = authViewModel::clearProfileFeedback,
-                onSignOutClick = authViewModel::signOut
+                }
             )
         }
 
@@ -383,33 +246,7 @@ fun QuzzyNavHost(
                 }
             )
         ) {
-            val playerViewModel: QuizPlayerViewModel = hiltViewModel()
-            val playerState by playerViewModel.uiState.collectAsStateWithLifecycle()
-            val currentUser = authState.currentUser
-
-            LaunchedEffect(currentUser?.id, currentUser?.name) {
-                playerViewModel.bindUser(
-                    userId = currentUser?.id.orEmpty(),
-                    userName = currentUser?.name.orEmpty()
-                )
-            }
-
             QuizPlayerScreen(
-                uiState = playerState,
-                onSelectOption = playerViewModel::selectOption,
-                onPreviousClick = playerViewModel::previousQuestion,
-                onNextClick = playerViewModel::nextQuestion,
-                onGoToQuestion = playerViewModel::goToQuestion,
-                onReportCurrentQuestion = playerViewModel::openReportCurrentQuestion,
-                onReportResultQuestion = playerViewModel::openReportForQuestion,
-                onDismissReportDialog = playerViewModel::dismissReportDialog,
-                onSubmitReport = playerViewModel::submitReport,
-                onClearReportMessage = playerViewModel::clearReportMessage,
-                onRequestSubmit = playerViewModel::requestSubmit,
-                onConfirmSubmit = playerViewModel::submitQuiz,
-                onDismissSubmitDialog = playerViewModel::dismissSubmitDialog,
-                onAppBackgrounded = playerViewModel::onAppBackgrounded,
-                onDismissAppSwitchWarning = playerViewModel::dismissAppSwitchWarning,
                 onFinishClick = { navController.popBackStack() }
             )
         }
@@ -420,25 +257,7 @@ fun QuzzyNavHost(
                 navArgument(Screen.AttemptReview.ARG_ATTEMPT_ID) { type = NavType.StringType }
             )
         ) {
-            val reviewViewModel: AttemptReviewViewModel = hiltViewModel()
-            val reviewState by reviewViewModel.uiState.collectAsStateWithLifecycle()
-            val currentUser = authState.currentUser
             AttemptReviewScreen(
-                uiState = reviewState,
-                canReportQuestions = currentUser?.role == UserRole.USER,
-                onFilterSelected = reviewViewModel::onFilterSelected,
-                onOpenReportDialog = reviewViewModel::openReportDialog,
-                onDismissReportDialog = reviewViewModel::dismissReportDialog,
-                onSubmitReport = { reason, message ->
-                    reviewViewModel.submitReport(
-                        reason = reason,
-                        message = message,
-                        reporterId = currentUser?.id.orEmpty(),
-                        reporterName = currentUser?.name.orEmpty()
-                    )
-                },
-                onClearReportFeedback = reviewViewModel::clearReportFeedback,
-                onRetryClick = reviewViewModel::loadAttempt,
                 onNavigateBack = { navController.popBackStack() }
             )
         }

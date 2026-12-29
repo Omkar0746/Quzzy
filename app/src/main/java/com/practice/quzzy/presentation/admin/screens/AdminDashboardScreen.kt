@@ -1,4 +1,4 @@
-package com.practice.quzzy.presentation.admin
+package com.practice.quzzy.presentation.admin.screens
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -64,13 +63,10 @@ import androidx.compose.material.icons.filled.LockReset
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.QuestionAnswer
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ButtonDefaults
@@ -86,12 +82,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -127,6 +121,10 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.HorizontalDivider
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.practice.quzzy.presentation.admin.viewmodels.AdminDashboardViewModel
+import com.practice.quzzy.presentation.auth.viewmodels.AuthViewModel
 import com.practice.quzzy.core.common.ImageUtils
 import com.practice.quzzy.core.common.computePercentage
 import com.practice.quzzy.core.common.formatAttemptCount
@@ -138,6 +136,11 @@ import com.practice.quzzy.domain.model.Quiz
 import com.practice.quzzy.domain.model.QuizAttempt
 import com.practice.quzzy.domain.model.ReportStatus
 import com.practice.quzzy.domain.model.User
+import com.practice.quzzy.presentation.admin.viewmodels.AdminDashboardUiState
+import com.practice.quzzy.presentation.admin.viewmodels.AdminTab
+import com.practice.quzzy.presentation.admin.viewmodels.QuizStatusFilter
+import com.practice.quzzy.presentation.admin.viewmodels.ReportFilter
+import com.practice.quzzy.presentation.admin.scoreColor
 import com.practice.quzzy.presentation.components.AppearanceSettingsCard
 import com.practice.quzzy.presentation.components.CompactSearchBar
 import com.practice.quzzy.presentation.components.DeleteAccountConfirmDialog
@@ -161,42 +164,55 @@ import com.practice.quzzy.ui.theme.quzzyExtras
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.round
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdminDashboardScreen(
-    currentUser: User?,
-    uiState: AdminDashboardUiState,
-    isUpdatingProfile: Boolean,
-    profileFeedback: String?,
-    profileError: String?,
     themeMode: ThemeMode,
     onThemeModeSelected: (ThemeMode) -> Unit,
     onToggleTheme: (isCurrentlyDark: Boolean) -> Unit,
-    onTabSelected: (AdminTab) -> Unit,
-    onQuizSearchQueryChanged: (String) -> Unit,
-    onResultsSearchQueryChanged: (String) -> Unit,
-    onQuizStatusFilterSelected: (QuizStatusFilter) -> Unit,
-    onReportFilterSelected: (ReportFilter) -> Unit,
     onCreateQuizClick: () -> Unit,
     onEditQuizClick: (String) -> Unit,
     onManageQuestionsClick: (String) -> Unit,
-    onGenerateQuizCode: (Quiz) -> Unit,
-    onTogglePublishQuiz: (Quiz) -> Unit,
-    onRequestDeleteQuiz: (Quiz) -> Unit,
-    onConfirmDeleteQuiz: () -> Unit,
-    onDismissDeleteDialog: () -> Unit,
     onResultQuizClick: (String) -> Unit,
-    onToggleReportStatus: (QuestionReport) -> Unit,
-    onUpdateProfile: (name: String, mobileNumber: String, onSuccess: () -> Unit) -> Unit,
-    onUpdateProfilePhoto: (photoBase64: String?) -> Unit,
-    onSendPasswordReset: (onSuccess: () -> Unit) -> Unit,
-    onDeleteAccount: (password: String, onSuccess: () -> Unit) -> Unit,
-    onClearProfileFeedback: () -> Unit,
-    onClearFeedback: () -> Unit,
-    onSignOutClick: () -> Unit,
-    modifier: Modifier = Modifier
+    onAttemptClick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    adminViewModel: AdminDashboardViewModel = hiltViewModel(),
+    authViewModel: AuthViewModel = hiltViewModel()
 ) {
+    val authState by authViewModel.uiState.collectAsStateWithLifecycle()
+    val uiState by adminViewModel.uiState.collectAsStateWithLifecycle()
+    val currentUser = authState.currentUser
+    val adminUid = currentUser?.id.orEmpty()
+    val adminCode = currentUser?.adminId.orEmpty()
+
+    LaunchedEffect(adminUid, adminCode) {
+        adminViewModel.bindAdmin(creatorUid = adminUid, adminId = adminCode)
+    }
+
+    val isUpdatingProfile = authState.isUpdatingProfile
+    val profileFeedback = authState.profileFeedback
+    val profileError = authState.profileError
+
+    val onTabSelected = adminViewModel::onTabSelected
+    val onQuizSearchQueryChanged = adminViewModel::onQuizSearchQueryChanged
+    val onResultsSearchQueryChanged = adminViewModel::onResultsSearchQueryChanged
+    val onQuizStatusFilterSelected = adminViewModel::onQuizStatusFilterSelected
+    val onReportFilterSelected = adminViewModel::onReportFilterSelected
+    val onGenerateQuizCode = adminViewModel::generateQuizCode
+    val onTogglePublishQuiz = adminViewModel::togglePublishQuiz
+    val onRequestDeleteQuiz = adminViewModel::requestDeleteQuiz
+    val onConfirmDeleteQuiz = adminViewModel::confirmDeleteQuiz
+    val onDismissDeleteDialog = adminViewModel::dismissDeleteDialog
+    val onToggleReportStatus = adminViewModel::toggleReportStatus
+    val onUpdateProfile = authViewModel::updateProfile
+    val onUpdateProfilePhoto = authViewModel::updateProfilePhoto
+    val onSendPasswordReset = authViewModel::sendPasswordResetEmail
+    val onDeleteAccount = authViewModel::deleteAccount
+    val onClearProfileFeedback = authViewModel::clearProfileFeedback
+    val onClearFeedback = adminViewModel::clearFeedback
+    val onSignOutClick = { authViewModel.signOut() }
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -1647,7 +1663,7 @@ private fun AdminResultsTab(
                 if (attempt.totalQuestions > 0) computePercentage(attempt.score, attempt.totalQuestions) else null
             }
             val avgPercent = if (percentages.isNotEmpty()) {
-                kotlin.math.round(percentages.average()).toInt()
+                round(percentages.average()).toInt()
             } else {
                 0
             }
@@ -1705,7 +1721,7 @@ private fun AdminResultsTab(
                             if (it.totalQuestions > 0) computePercentage(it.score, it.totalQuestions) else null
                         }
                         val quizAvg = if (quizPcts.isNotEmpty()) {
-                            kotlin.math.round(quizPcts.average()).toInt()
+                            round(quizPcts.average()).toInt()
                         } else {
                             0
                         }

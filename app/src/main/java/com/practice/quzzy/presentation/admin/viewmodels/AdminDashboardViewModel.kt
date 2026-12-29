@@ -1,4 +1,4 @@
-package com.practice.quzzy.presentation.admin
+package com.practice.quzzy.presentation.admin.viewmodels
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
