@@ -102,11 +102,17 @@ class QuizPlayerViewModel @Inject constructor(
             }
 
             val quizResult = getQuizByIdUseCase(quizId)
-            if (quizResult is Resource.Error) {
-                _uiState.update { it.copy(isLoading = false, errorMessage = quizResult.message) }
-                return@launch
+            val quiz = when (quizResult) {
+                is Resource.Success -> quizResult.data
+                is Resource.Error -> {
+                    _uiState.update { it.copy(isLoading = false, errorMessage = quizResult.message) }
+                    return@launch
+                }
+                Resource.Loading -> {
+                    _uiState.update { it.copy(isLoading = false, errorMessage = "Unable to load quiz.") }
+                    return@launch
+                }
             }
-            val quiz = (quizResult as Resource.Success).data
 
             val questionsResult = observeQuizQuestionsUseCase(quizId)
                 .first { it !is Resource.Loading }
@@ -226,6 +232,10 @@ class QuizPlayerViewModel @Inject constructor(
     }
 
     fun submitReport(reason: String, message: String) {
+        if (currentUserId.isBlank()) {
+            _uiState.update { it.copy(reportError = "Please sign in again to submit a report.") }
+            return
+        }
         val quiz = _uiState.value.quiz ?: return
         val target = _uiState.value.reportQuestionTarget ?: return
         val report = QuestionReport(

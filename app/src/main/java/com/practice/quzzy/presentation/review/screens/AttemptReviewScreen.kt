@@ -72,6 +72,7 @@ import com.practice.quzzy.presentation.components.ReportQuestionDialog
 import com.practice.quzzy.presentation.components.shareText
 import com.practice.quzzy.presentation.review.viewmodels.AttemptReviewViewModel
 import com.practice.quzzy.presentation.review.viewmodels.ReviewFilter
+import com.practice.quzzy.ui.theme.quzzyExtras
 
 private val CorrectGreen = Color(0xFF1B873F)
 private val CorrectGreenBg = Color(0xFFE6F4EA)
@@ -250,9 +251,9 @@ fun AttemptReviewScreen(
                                         strokeWidth = 7.dp,
                                         trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f),
                                         arcColors = if (passed) {
-                                            listOf(CorrectGreen, Color(0xFF38BDF8))
+                                            listOf(CorrectGreen, MaterialTheme.colorScheme.primary)
                                         } else {
-                                            listOf(MaterialTheme.colorScheme.error, Color(0xFFF59E0B))
+                                            listOf(MaterialTheme.colorScheme.error, MaterialTheme.quzzyExtras.warning)
                                         },
                                         textColor = MaterialTheme.colorScheme.onPrimaryContainer
                                     )

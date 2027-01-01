@@ -213,4 +213,43 @@ class QuizUseCasesTest {
         assertTrue(useCase("u1_q1", com.practice.quzzy.domain.model.ExamShift.EVENING) is Resource.Success)
         assertTrue(useCase("", com.practice.quzzy.domain.model.ExamShift.MORNING) is Resource.Error)
     }
+
+    @Test
+    fun findQuizByCodeUseCase_validatesBlankAndNormalizesCode() = runBlocking {
+        val matchingQuiz = Quiz(
+            id = "q1",
+            quizCode = "QZ-ABC123",
+            title = "Sample Quiz",
+            description = "Sample description",
+            category = "Android",
+            durationMinutes = 10,
+            createdBy = "admin1",
+            isPublished = true
+        )
+        val capturingRepo = object : QuizRepository {
+            var lastRequestedCode: String? = null
+            override fun observeQuizzes(publishedOnly: Boolean) = flowOf(Resource.Success(emptyList<Quiz>()))
+            override fun observeQuizzesByAdminId(adminId: String, publishedOnly: Boolean) = flowOf(Resource.Success(emptyList<Quiz>()))
+            override fun observeQuizzesByCreator(creatorUid: String) = flowOf(Resource.Success(emptyList<Quiz>()))
+            override suspend fun getQuizById(quizId: String): Resource<Quiz> = Resource.Error("Not implemented")
+            override suspend fun findQuizByCode(quizCode: String): Resource<Quiz?> {
+                lastRequestedCode = quizCode
+                return Resource.Success(if (quizCode == matchingQuiz.quizCode) matchingQuiz else null)
+            }
+            override suspend fun createQuiz(quiz: Quiz) = Resource.Success("q1")
+            override suspend fun updateQuiz(quiz: Quiz) = Resource.Success(Unit)
+            override suspend fun ensureQuizCode(quizId: String) = Resource.Success("QZ-ABC123")
+            override suspend fun deleteQuiz(quizId: String) = Resource.Success(Unit)
+            override fun observeQuestions(quizId: String) = flowOf(Resource.Success(emptyList<Question>()))
+            override suspend fun addQuestion(quizId: String, question: Question) = Resource.Success("qn1")
+            override suspend fun updateQuestion(quizId: String, question: Question) = Resource.Success(Unit)
+            override suspend fun deleteQuestion(quizId: String, questionId: String) = Resource.Success(Unit)
+        }
+        val useCase = com.practice.quzzy.domain.usecase.quiz.FindQuizByCodeUseCase(capturingRepo)
+        assertTrue(useCase("   ") is Resource.Error)
+
+        val result = useCase("  qz-abc123 ")
+        assertEquals("QZ-ABC123", capturingRepo.lastRequestedCode)
+        assertEquals(matchingQuiz, (result as Resource.Success).data)
+    }
 }

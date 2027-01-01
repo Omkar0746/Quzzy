@@ -23,11 +23,16 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val themeMode by appPreferences.themeMode.collectAsStateWithLifecycle()
-            QuzzyTheme(themeMode = themeMode) {
+            val dynamicColorEnabled by appPreferences.dynamicColorEnabled.collectAsStateWithLifecycle()
+            QuzzyTheme(
+                themeMode = themeMode,
+                dynamicColorEnabled = dynamicColorEnabled
+            ) {
                 QuzzyNavHost(
                     themeMode = themeMode,
                     onThemeModeSelected = appPreferences::setThemeMode,
-                    onToggleTheme = appPreferences::toggleLightDark
+                    dynamicColorEnabled = dynamicColorEnabled,
+                    onDynamicColorChanged = appPreferences::setDynamicColorEnabled
                 )
             }
         }

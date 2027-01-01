@@ -80,7 +80,6 @@ import com.practice.quzzy.presentation.auth.viewmodels.AuthViewModel
 import com.practice.quzzy.presentation.components.FloatingQuzzyLogo
 import com.practice.quzzy.presentation.components.InfoBadgePill
 import com.practice.quzzy.presentation.components.StaggeredEntrance
-import com.practice.quzzy.presentation.components.ThemeToggleIconButton
 import com.practice.quzzy.presentation.components.quzzyTextFieldColors
 import com.practice.quzzy.ui.theme.quzzyExtras
 import kotlinx.coroutines.launch

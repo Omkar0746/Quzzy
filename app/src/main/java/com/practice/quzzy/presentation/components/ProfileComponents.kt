@@ -807,7 +807,7 @@ fun ProfileAccountHeroCard(
                     name = name,
                     size = 68.dp,
                     containerColor = Color.White,
-                    contentColor = Color(0xFF4F46E5),
+                    contentColor = MaterialTheme.colorScheme.primary,
                     isUpdating = isUpdatingProfile,
                     onEditPhotoClick = onPickPhotoClick
                 )

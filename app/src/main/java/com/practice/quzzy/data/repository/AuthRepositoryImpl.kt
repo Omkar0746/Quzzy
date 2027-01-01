@@ -24,7 +24,9 @@ import dagger.Lazy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -47,6 +49,12 @@ class AuthRepositoryImpl @Inject constructor(
     @Volatile
     private var isRegistering: Boolean = false
 
+    /**
+     * Triggers observeCurrentUser() to attach/refresh the Firestore snapshot listener
+     * after flows where AuthStateListener events were suppressed (e.g. Google sign-in).
+     */
+    private val sessionRefreshTrigger = MutableStateFlow(0)
+
     override fun observeCurrentUser(): Flow<User?> = callbackFlow {
         if (!firebaseConfigChecker.isConfigured()) {
             trySend(null)
@@ -57,28 +65,84 @@ class AuthRepositoryImpl @Inject constructor(
         val auth = firebaseAuth.get()
         val db = firestore.get()
         var profileRegistration: ListenerRegistration? = null
+        var attachedUid: String? = null
 
-        val listener = FirebaseAuth.AuthStateListener { state ->
-            if (isRegistering) return@AuthStateListener
+        fun attachForCurrentUser(forceReattach: Boolean = false) {
+            if (isRegistering) return
+            val firebaseUser = auth.currentUser
+            if (firebaseUser == null) {
+                profileRegistration?.remove()
+                profileRegistration = null
+                attachedUid = null
+                appPreferences.clearCachedUser()
+                trySend(null)
+                return
+            }
+
+            val uid = firebaseUser.uid
+            if (!forceReattach && attachedUid == uid && profileRegistration != null) {
+                return
+            }
+
             profileRegistration?.remove()
             profileRegistration = null
+            attachedUid = uid
 
-            val firebaseUser = state.currentUser
-            if (firebaseUser == null) {
-                trySend(null)
-            } else {
-                profileRegistration = db.collection(FirestoreConstants.USERS_COLLECTION)
-                    .document(firebaseUser.uid)
-                    .addSnapshotListener { snapshot, error ->
-                        if (isRegistering || error != null) return@addSnapshotListener
-                        val user = snapshot?.toObject(UserDto::class.java)?.toDomain()
+            // Immediately emit cached session metadata so cold starts (even offline or on slow
+            // networks) keep already-logged-in users inside the app without flashing Login.
+            val cachedUser = appPreferences.getCachedUser(uid)
+            if (cachedUser != null) {
+                trySend(cachedUser)
+            }
+
+            profileRegistration = db.collection(FirestoreConstants.USERS_COLLECTION)
+                .document(uid)
+                .addSnapshotListener { snapshot, error ->
+                    if (isRegistering) return@addSnapshotListener
+                    if (error != null) {
+                        // Never kick a signed-in user back to Login on transient Firestore errors.
+                        val fallback = appPreferences.getCachedUser(uid)
+                        if (fallback != null) {
+                            trySend(fallback)
+                        }
+                        return@addSnapshotListener
+                    }
+
+                    if (snapshot == null) return@addSnapshotListener
+
+                    if (!snapshot.exists()) {
+                        // Ignore empty cache snapshots on cold launch; only sign out if the
+                        // server confirms the user document was deleted.
+                        if (!snapshot.metadata.isFromCache) {
+                            appPreferences.clearCachedUser()
+                            trySend(null)
+                        }
+                        return@addSnapshotListener
+                    }
+
+                    val user = snapshot.toObject(UserDto::class.java)?.toDomain()
+                    if (user != null) {
+                        appPreferences.saveCachedUser(user)
                         trySend(user)
                     }
-            }
+                }
+        }
+
+        val listener = FirebaseAuth.AuthStateListener {
+            attachForCurrentUser(forceReattach = false)
         }
 
         auth.addAuthStateListener(listener)
+        val refreshJob = launch {
+            sessionRefreshTrigger.collect { tick ->
+                if (tick > 0) {
+                    attachForCurrentUser(forceReattach = true)
+                }
+            }
+        }
+
         awaitClose {
+            refreshJob.cancel()
             profileRegistration?.remove()
             auth.removeAuthStateListener(listener)
         }
@@ -122,6 +186,8 @@ class AuthRepositoryImpl @Inject constructor(
                 }
             }
 
+            appPreferences.saveCachedUser(user)
+            sessionRefreshTrigger.value += 1
             Resource.Success(user)
         } catch (e: CancellationException) {
             throw e
@@ -218,6 +284,7 @@ class AuthRepositoryImpl @Inject constructor(
                         existingUser = existingUser.copy(adminId = ensured.data)
                     }
                 }
+                appPreferences.saveCachedUser(existingUser)
                 return@withContext Resource.Success(existingUser)
             }
 
@@ -252,14 +319,21 @@ class AuthRepositoryImpl @Inject constructor(
                 appPreferences.setPendingPasswordSetupUid(uid)
             }
 
-            Resource.Success(userDto.toDomain())
+            val newUser = userDto.toDomain()
+            appPreferences.saveCachedUser(newUser)
+            Resource.Success(newUser)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            appPreferences.clearCachedUser()
             firebaseAuth.get().signOut()
             Resource.Error(e.localizedMessage ?: "Google sign-in failed.", e)
         } finally {
             isRegistering = false
+            // Re-attach the real-time profile snapshot listener suppressed during sign-in.
+            if (firebaseAuth.get().currentUser != null) {
+                sessionRefreshTrigger.value += 1
+            }
         }
     }
 
@@ -303,6 +377,7 @@ class AuthRepositoryImpl @Inject constructor(
             ).await()
             val updated = docRef.get().await().toObject(UserDto::class.java)?.toDomain()
                 ?: return@withContext Resource.Error("Failed to reload updated profile.")
+            appPreferences.saveCachedUser(updated)
             Resource.Success(updated)
         } catch (e: CancellationException) {
             throw e
@@ -325,6 +400,7 @@ class AuthRepositoryImpl @Inject constructor(
             docRef.update(FirestoreConstants.FIELD_PHOTO_BASE64, photoBase64).await()
             val updated = docRef.get().await().toObject(UserDto::class.java)?.toDomain()
                 ?: return@withContext Resource.Error("Failed to reload updated profile.")
+            appPreferences.saveCachedUser(updated)
             Resource.Success(updated)
         } catch (e: CancellationException) {
             throw e
@@ -498,6 +574,7 @@ class AuthRepositoryImpl @Inject constructor(
                 // Permanently delete Firebase Auth user record.
                 firebaseUser.delete().await()
                 appPreferences.setPendingPasswordSetupUid(null)
+                appPreferences.clearCachedUser()
                 Resource.Success(Unit)
             } catch (e: CancellationException) {
                 throw e
@@ -520,7 +597,11 @@ class AuthRepositoryImpl @Inject constructor(
         try {
             val uid = firebaseAuth.get().currentUser?.uid
                 ?: return@withContext Resource.Success(null)
-            Resource.Success(fetchUserProfile(uid))
+            val fetched = fetchUserProfile(uid) ?: appPreferences.getCachedUser(uid)
+            if (fetched != null) {
+                appPreferences.saveCachedUser(fetched)
+            }
+            Resource.Success(fetched)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -529,6 +610,7 @@ class AuthRepositoryImpl @Inject constructor(
     }
 
     override suspend fun signOut() {
+        appPreferences.clearCachedUser()
         if (firebaseConfigChecker.isConfigured()) {
             firebaseAuth.get().signOut()
         }

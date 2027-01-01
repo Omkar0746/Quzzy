@@ -50,7 +50,8 @@ import com.practice.quzzy.ui.theme.ThemeMode
 fun QuzzyNavHost(
     themeMode: ThemeMode,
     onThemeModeSelected: (ThemeMode) -> Unit,
-    onToggleTheme: (isCurrentlyDark: Boolean) -> Unit,
+    dynamicColorEnabled: Boolean,
+    onDynamicColorChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
     authViewModel: AuthViewModel = hiltViewModel()
@@ -156,11 +157,13 @@ fun QuzzyNavHost(
         composable(Screen.Login.route) {
             LoginScreen(
                 onNavigateToRegister = {
+                    authViewModel.clearMessages()
                     navController.navigate(Screen.Register.route)
                 },
                 onNavigateToForgotPassword = { email ->
                     navController.navigate(Screen.ForgotPassword.createRoute(email))
-                }
+                },
+                authViewModel = authViewModel
             )
         }
 
@@ -170,8 +173,10 @@ fun QuzzyNavHost(
                     navController.popBackStack(Screen.Login.route, inclusive = false)
                 },
                 onNavigateBack = {
+                    authViewModel.clearMessagesForBackToLogin()
                     navController.popBackStack()
-                }
+                },
+                authViewModel = authViewModel
             )
         }
 
@@ -187,7 +192,8 @@ fun QuzzyNavHost(
             val prefillEmail = backStackEntry.arguments?.getString(Screen.ForgotPassword.ARG_EMAIL).orEmpty()
             ForgotPasswordScreen(
                 prefillEmail = prefillEmail,
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                authViewModel = authViewModel
             )
         }
 
@@ -203,14 +209,16 @@ fun QuzzyNavHost(
                         popUpTo(0) { inclusive = true }
                         launchSingleTop = true
                     }
-                }
+                },
+                authViewModel = authViewModel
             )
         }
 
         composable(Screen.EditProfile.route) {
             EditProfileScreen(
                 onProfileSaved = { navController.popBackStack() },
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                authViewModel = authViewModel
             )
         }
 
@@ -220,7 +228,8 @@ fun QuzzyNavHost(
                     navController.navigate(Screen.ForgotPassword.createRoute(email))
                 },
                 onPasswordUpdated = { navController.popBackStack() },
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                authViewModel = authViewModel
             )
         }
 
@@ -228,6 +237,8 @@ fun QuzzyNavHost(
             AdminDashboardScreen(
                 themeMode = themeMode,
                 onThemeModeSelected = onThemeModeSelected,
+                dynamicColorEnabled = dynamicColorEnabled,
+                onDynamicColorChanged = onDynamicColorChanged,
                 onCreateQuizClick = {
                     navController.navigate(Screen.QuizEditor.createRoute("new"))
                 },
@@ -251,7 +262,8 @@ fun QuzzyNavHost(
                 },
                 onForgotPasswordClick = { email ->
                     navController.navigate(Screen.ForgotPassword.createRoute(email))
-                }
+                },
+                authViewModel = authViewModel
             )
         }
 
@@ -269,7 +281,8 @@ fun QuzzyNavHost(
                         navController.popBackStack()
                     }
                 },
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                authViewModel = authViewModel
             )
         }
 
@@ -294,7 +307,8 @@ fun QuzzyNavHost(
                 onAttemptClick = { attemptId ->
                     navController.navigate(Screen.AttemptReview.createRoute(attemptId))
                 },
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                authViewModel = authViewModel
             )
         }
 
@@ -302,6 +316,8 @@ fun QuzzyNavHost(
             UserHomeScreen(
                 themeMode = themeMode,
                 onThemeModeSelected = onThemeModeSelected,
+                dynamicColorEnabled = dynamicColorEnabled,
+                onDynamicColorChanged = onDynamicColorChanged,
                 onQuizUnlocked = { quizId, shift ->
                     navController.navigate(Screen.QuizPlayer.createRoute(quizId, shift.name))
                 },
@@ -316,7 +332,8 @@ fun QuzzyNavHost(
                 },
                 onForgotPasswordClick = { email ->
                     navController.navigate(Screen.ForgotPassword.createRoute(email))
-                }
+                },
+                authViewModel = authViewModel
             )
         }
 
@@ -331,7 +348,8 @@ fun QuzzyNavHost(
             )
         ) {
             QuizPlayerScreen(
-                onFinishClick = { navController.popBackStack() }
+                onFinishClick = { navController.popBackStack() },
+                authViewModel = authViewModel
             )
         }
 
@@ -342,7 +360,8 @@ fun QuzzyNavHost(
             )
         ) {
             AttemptReviewScreen(
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                authViewModel = authViewModel
             )
         }
     }

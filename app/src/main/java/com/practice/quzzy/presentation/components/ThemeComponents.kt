@@ -2,6 +2,8 @@ package com.practice.quzzy.presentation.components
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,22 +22,23 @@ import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
@@ -75,17 +78,24 @@ fun ThemeToggleIconButton(
 fun AppearanceSettingsCard(
     themeMode: ThemeMode,
     onThemeModeSelected: (ThemeMode) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    dynamicColorEnabled: Boolean = false,
+    onDynamicColorChanged: (Boolean) -> Unit = {}
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val supportsDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp)
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.quzzyExtras.cardBorder),
+        elevation = CardDefaults.cardElevation(
+            defaultElevation = if (MaterialTheme.quzzyExtras.isDark) 0.dp else 1.5.dp
+        )
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -102,7 +112,7 @@ fun AppearanceSettingsCard(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Choose your preferred app theme",
+                        text = "Choose your preferred display mode",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -123,7 +133,7 @@ fun AppearanceSettingsCard(
                     onValueChange = {},
                     readOnly = true,
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     colors = quzzyTextFieldColors(),
                     leadingIcon = {
                         Icon(
@@ -152,16 +162,16 @@ fun AppearanceSettingsCard(
                             ThemeMode.DARK -> "Dark Mode"
                         }
                         val subtitle = when (mode) {
-                            ThemeMode.SYSTEM -> "Matches device settings"
-                            ThemeMode.LIGHT -> "Bright & crisp daytime look"
-                            ThemeMode.DARK -> "Easy on the eyes at night"
+                            ThemeMode.SYSTEM -> "Follows device display setting"
+                            ThemeMode.LIGHT -> "Crisp white cards & clean contrast"
+                            ThemeMode.DARK -> "Refined obsidian dark interface"
                         }
                         DropdownMenuItem(
                             text = {
                                 Column {
                                     Text(
                                         text = title,
-                                        fontWeight = if (mode == themeMode) FontWeight.Bold else FontWeight.Normal
+                                        fontWeight = if (mode == themeMode) FontWeight.SemiBold else FontWeight.Normal
                                     )
                                     Text(
                                         text = subtitle,
@@ -193,6 +203,51 @@ fun AppearanceSettingsCard(
                     }
                 }
             }
+
+            if (supportsDynamicColor) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "Dynamic Color",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Text(
+                                text = "Match your device wallpaper",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = dynamicColorEnabled,
+                        onCheckedChange = onDynamicColorChanged
+                    )
+                }
+            }
         }
     }
 }
@@ -200,21 +255,23 @@ fun AppearanceSettingsCard(
 @Composable
 fun GradientHeroCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 24.dp,
+    cornerRadius: Dp = 20.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
+    val extras = MaterialTheme.quzzyExtras
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = shape,
-        shadowElevation = 4.dp,
+        shadowElevation = if (extras.isDark) 0.dp else 2.dp,
+        border = BorderStroke(1.dp, Color.White.copy(alpha = if (extras.isDark) 0.1f else 0.08f)),
         color = Color.Transparent
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(MaterialTheme.quzzyExtras.heroGradient),
+                .background(extras.heroGradient),
             content = content
         )
     }
@@ -229,7 +286,8 @@ fun PerformanceSummaryCard(
     progress: Float,
     modifier: Modifier = Modifier
 ) {
-    GradientHeroCard(modifier = modifier, cornerRadius = 22.dp) {
+    val extras = MaterialTheme.quzzyExtras
+    GradientHeroCard(modifier = modifier, cornerRadius = 20.dp) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -244,23 +302,23 @@ fun PerformanceSummaryCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = Color.White
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.86f)
+                    color = Color.White.copy(alpha = 0.82f)
                 )
                 LinearProgressIndicator(
                     progress = { progress.coerceIn(0f, 1f) },
-                    color = Color(0xFFFDE047),
-                    trackColor = Color.White.copy(alpha = 0.22f),
+                    color = extras.ringEnd,
+                    trackColor = Color.White.copy(alpha = 0.2f),
                     gapSize = 0.dp,
                     drawStopIndicator = {},
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(6.dp)
+                        .height(5.dp)
                         .clip(RoundedCornerShape(3.dp))
                 )
             }
@@ -279,7 +337,7 @@ fun PerformanceSummaryCard(
 @Composable
 fun quzzyTextFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
     focusedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(
-        alpha = if (MaterialTheme.quzzyExtras.isDark) 0.16f else 0.18f
+        alpha = if (MaterialTheme.quzzyExtras.isDark) 0.14f else 0.16f
     ),
     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(
         alpha = if (MaterialTheme.quzzyExtras.isDark) 0.28f else 0.35f

@@ -7,7 +7,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -146,14 +149,18 @@ import com.practice.quzzy.presentation.user.viewmodels.UserTab
 import com.practice.quzzy.ui.theme.ThemeMode
 import com.practice.quzzy.ui.theme.quzzyExtras
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UserHomeScreen(
     themeMode: ThemeMode,
     onThemeModeSelected: (ThemeMode) -> Unit,
+    dynamicColorEnabled: Boolean,
+    onDynamicColorChanged: (Boolean) -> Unit,
     onQuizUnlocked: (quizId: String, shift: ExamShift) -> Unit,
     onAttemptClick: (String) -> Unit,
     onEditProfileClick: () -> Unit,
@@ -330,10 +337,11 @@ fun UserHomeScreen(
                         attempts = uiState.attempts,
                         themeMode = themeMode,
                         onThemeModeSelected = onThemeModeSelected,
+                        dynamicColorEnabled = dynamicColorEnabled,
+                        onDynamicColorChanged = onDynamicColorChanged,
                         hasPasswordProvider = authState.hasPasswordProvider,
                         isUpdatingProfile = authState.isUpdatingProfile,
                         onPickPhotoClick = { showPhotoSourceDialog = true },
-                        onRemovePhotoClick = { authViewModel.updateProfilePhoto(null) },
                         onEditProfileClick = onEditProfileClick,
                         onChangePasswordClick = onChangePasswordClick,
                         onSignOutClick = { showLogoutConfirmDialog = true },
@@ -557,6 +565,19 @@ private fun UserQuizzesTab(
     var howItWorksExpanded by remember(uiState.attempts.isEmpty()) {
         mutableStateOf(uiState.attempts.isEmpty())
     }
+    var userToggledHowItWorks by remember { mutableStateOf(false) }
+    val homeScrollState = rememberScrollState()
+
+    LaunchedEffect(howItWorksExpanded, userToggledHowItWorks) {
+        if (howItWorksExpanded && userToggledHowItWorks) {
+            // Smoothly follow the expand animation so all 3 steps are immediately visible.
+            delay(140.milliseconds)
+            homeScrollState.animateScrollTo(homeScrollState.maxValue)
+            delay(240.milliseconds)
+            homeScrollState.animateScrollTo(homeScrollState.maxValue)
+            userToggledHowItWorks = false
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -568,6 +589,8 @@ private fun UserQuizzesTab(
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.quzzyExtras.cardBorder),
             elevation = CardDefaults.cardElevation(
                 defaultElevation = if (MaterialTheme.quzzyExtras.isDark) 0.dp else 2.dp
             )
@@ -581,70 +604,80 @@ private fun UserQuizzesTab(
                     onModeSelected = onSearchModeSelected
                 )
 
-                if (uiState.searchMode == HomeSearchMode.ADMIN_ID) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CompactSearchBar(
-                            query = uiState.adminIdInput,
-                            onQueryChange = onAdminIdInputChanged,
-                            placeholder = "ADM-XXXXXXXX",
-                            leadingIcon = Icons.Default.Badge,
-                            onSearch = onSearchByAdminIdClick,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Button(
-                            onClick = onSearchByAdminIdClick,
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp),
-                            modifier = Modifier.height(46.dp)
+                AnimatedContent(
+                    targetState = uiState.searchMode,
+                    transitionSpec = {
+                        val forward = targetState == HomeSearchMode.QUIZ_ID
+                        (slideInHorizontally(tween(240)) { if (forward) it / 4 else -it / 4 } + fadeIn(tween(200))) togetherWith
+                            (slideOutHorizontally(tween(200)) { if (forward) -it / 4 else it / 4 } + fadeOut(tween(160)))
+                    },
+                    label = "searchModeInput"
+                ) { mode ->
+                    if (mode == HomeSearchMode.ADMIN_ID) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = "Find quizzes",
-                                modifier = Modifier.size(18.dp)
+                            CompactSearchBar(
+                                query = uiState.adminIdInput,
+                                onQueryChange = onAdminIdInputChanged,
+                                placeholder = "ADM-XXXXXXXX",
+                                leadingIcon = Icons.Default.Badge,
+                                onSearch = onSearchByAdminIdClick,
+                                modifier = Modifier.weight(1f)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Find")
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CompactSearchBar(
-                            query = uiState.directQuizIdInput,
-                            onQueryChange = onDirectQuizIdInputChanged,
-                            placeholder = "QZ-XXXXXX",
-                            leadingIcon = Icons.Rounded.Bolt,
-                            onSearch = onJoinByQuizCodeClick,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Button(
-                            onClick = onJoinByQuizCodeClick,
-                            enabled = !uiState.isFindingByQuizCode,
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp),
-                            modifier = Modifier.height(46.dp)
-                        ) {
-                            if (uiState.isFindingByQuizCode) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                            } else {
+                            Button(
+                                onClick = onSearchByAdminIdClick,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp),
+                                modifier = Modifier.height(46.dp)
+                            ) {
                                 Icon(
-                                    imageVector = Icons.Default.PlayArrow,
-                                    contentDescription = "Join quiz",
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = "Find quizzes",
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Join")
+                                Text("Find")
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CompactSearchBar(
+                                query = uiState.directQuizIdInput,
+                                onQueryChange = onDirectQuizIdInputChanged,
+                                placeholder = "QZ-XXXXXX",
+                                leadingIcon = Icons.Rounded.Bolt,
+                                onSearch = onJoinByQuizCodeClick,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = onJoinByQuizCodeClick,
+                                enabled = !uiState.isFindingByQuizCode,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp),
+                                modifier = Modifier.height(46.dp)
+                            ) {
+                                if (uiState.isFindingByQuizCode) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.PlayArrow,
+                                        contentDescription = "Join quiz",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Join")
+                                }
                             }
                         }
                     }
@@ -729,7 +762,7 @@ private fun UserQuizzesTab(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
+                            .verticalScroll(homeScrollState)
                             .padding(bottom = 18.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
@@ -741,7 +774,8 @@ private fun UserQuizzesTab(
                                     bestPercent = uiState.bestPercent,
                                     passRatePercent = uiState.passRatePercent,
                                     passStreak = uiState.currentPassStreak,
-                                    scoreTrend = uiState.recentScoreTrend
+                                    trendAttempts = uiState.recentTrendAttempts,
+                                    onAttemptClick = onAttemptReviewClick
                                 )
                             }
                         } else {
@@ -780,7 +814,10 @@ private fun UserQuizzesTab(
                         StaggeredEntrance(index = 4) {
                             CollapsibleHowItWorksCard(
                                 expanded = howItWorksExpanded,
-                                onToggleExpanded = { howItWorksExpanded = !howItWorksExpanded }
+                                onToggleExpanded = {
+                                    userToggledHowItWorks = !howItWorksExpanded
+                                    howItWorksExpanded = !howItWorksExpanded
+                                }
                             )
                         }
                     }
@@ -989,10 +1026,11 @@ private fun UserProfileTab(
     attempts: List<QuizAttempt>,
     themeMode: ThemeMode,
     onThemeModeSelected: (ThemeMode) -> Unit,
+    dynamicColorEnabled: Boolean,
+    onDynamicColorChanged: (Boolean) -> Unit,
     hasPasswordProvider: Boolean,
     isUpdatingProfile: Boolean,
     onPickPhotoClick: () -> Unit,
-    onRemovePhotoClick: () -> Unit,
     onEditProfileClick: () -> Unit,
     onChangePasswordClick: () -> Unit,
     onSignOutClick: () -> Unit,
@@ -1050,7 +1088,9 @@ private fun UserProfileTab(
 
         AppearanceSettingsCard(
             themeMode = themeMode,
-            onThemeModeSelected = onThemeModeSelected
+            onThemeModeSelected = onThemeModeSelected,
+            dynamicColorEnabled = dynamicColorEnabled,
+            onDynamicColorChanged = onDynamicColorChanged
         )
 
         Card(
