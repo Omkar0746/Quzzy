@@ -2,6 +2,8 @@ package com.practice.quzzy.core.common
 
 import android.content.Context
 import androidx.core.content.edit
+import com.practice.quzzy.domain.model.User
+import com.practice.quzzy.domain.model.UserRole
 import com.practice.quzzy.ui.theme.ThemeMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +22,11 @@ class AppPreferences @Inject constructor(
         ThemeMode.fromName(prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name))
     )
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
+    private val _dynamicColorEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_DYNAMIC_COLOR, false)
+    )
+    val dynamicColorEnabled: StateFlow<Boolean> = _dynamicColorEnabled.asStateFlow()
 
     private val _recentAdminIds = MutableStateFlow<List<String>>(emptyList())
     val recentAdminIds: StateFlow<List<String>> = _recentAdminIds.asStateFlow()
@@ -52,6 +59,11 @@ class AppPreferences @Inject constructor(
     fun setThemeMode(mode: ThemeMode) {
         prefs.edit { putString(KEY_THEME_MODE, mode.name) }
         _themeMode.value = mode
+    }
+
+    fun setDynamicColorEnabled(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_DYNAMIC_COLOR, enabled) }
+        _dynamicColorEnabled.value = enabled
     }
 
     fun toggleLightDark(isCurrentlyDark: Boolean) {
@@ -99,6 +111,56 @@ class AppPreferences @Inject constructor(
         _pinnedAdminIds.value = emptySet()
     }
 
+    /**
+     * Persists lightweight metadata of the currently signed-in user so cold starts
+     * (including offline / slow-network launches) keep the user logged in without flashing Login.
+     * Note: photoBase64 is intentionally excluded here and hydrated by Firestore's snapshot listener.
+     */
+    fun saveCachedUser(user: User) {
+        if (user.id.isBlank()) return
+        prefs.edit {
+            putString(KEY_CACHED_USER_ID, user.id)
+            putString(KEY_CACHED_USER_NAME, user.name)
+            putString(KEY_CACHED_USER_EMAIL, user.email)
+            putString(KEY_CACHED_USER_MOBILE, user.mobileNumber)
+            putString(KEY_CACHED_USER_ROLE, user.role.value)
+            if (!user.adminId.isNullOrBlank()) {
+                putString(KEY_CACHED_USER_ADMIN_ID, user.adminId)
+            } else {
+                remove(KEY_CACHED_USER_ADMIN_ID)
+            }
+            putLong(KEY_CACHED_USER_CREATED_AT, user.createdAt)
+        }
+    }
+
+    fun getCachedUser(expectedUid: String): User? {
+        val cachedId = prefs.getString(KEY_CACHED_USER_ID, null)?.takeIf { it.isNotBlank() }
+            ?: return null
+        if (cachedId != expectedUid) return null
+        return User(
+            id = cachedId,
+            name = prefs.getString(KEY_CACHED_USER_NAME, "").orEmpty(),
+            email = prefs.getString(KEY_CACHED_USER_EMAIL, "").orEmpty(),
+            mobileNumber = prefs.getString(KEY_CACHED_USER_MOBILE, "").orEmpty(),
+            role = UserRole.fromValue(prefs.getString(KEY_CACHED_USER_ROLE, UserRole.USER.value)),
+            adminId = prefs.getString(KEY_CACHED_USER_ADMIN_ID, null)?.takeIf { it.isNotBlank() },
+            photoBase64 = null,
+            createdAt = prefs.getLong(KEY_CACHED_USER_CREATED_AT, 0L)
+        )
+    }
+
+    fun clearCachedUser() {
+        prefs.edit {
+            remove(KEY_CACHED_USER_ID)
+            remove(KEY_CACHED_USER_NAME)
+            remove(KEY_CACHED_USER_EMAIL)
+            remove(KEY_CACHED_USER_MOBILE)
+            remove(KEY_CACHED_USER_ROLE)
+            remove(KEY_CACHED_USER_ADMIN_ID)
+            remove(KEY_CACHED_USER_CREATED_AT)
+        }
+    }
+
     private fun readRecentAdminIds(userId: String): List<String> {
         if (userId.isBlank()) return emptyList()
         return prefs.getString(recentsKey(userId), "")
@@ -129,9 +191,17 @@ class AppPreferences @Inject constructor(
     private companion object {
         const val PREFS_NAME = "quzzy_prefs"
         const val KEY_THEME_MODE = "theme_mode"
+        const val KEY_DYNAMIC_COLOR = "dynamic_color_enabled"
         const val KEY_RECENT_ADMINS = "recent_admin_ids"
         const val KEY_PINNED_ADMINS = "pinned_admin_ids"
         const val KEY_PENDING_PASSWORD_UID = "pending_password_setup_uid"
+        const val KEY_CACHED_USER_ID = "cached_user_id"
+        const val KEY_CACHED_USER_NAME = "cached_user_name"
+        const val KEY_CACHED_USER_EMAIL = "cached_user_email"
+        const val KEY_CACHED_USER_MOBILE = "cached_user_mobile"
+        const val KEY_CACHED_USER_ROLE = "cached_user_role"
+        const val KEY_CACHED_USER_ADMIN_ID = "cached_user_admin_id"
+        const val KEY_CACHED_USER_CREATED_AT = "cached_user_created_at"
         const val MAX_RECENT_ADMIN_IDS = 8
     }
 }

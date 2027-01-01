@@ -11,6 +11,12 @@ fun formatTimestamp(epochMillis: Long): String {
     return formatter.format(Date(epochMillis))
 }
 
+fun formatShortDate(epochMillis: Long): String {
+    if (epochMillis <= 0L) return "—"
+    val formatter = SimpleDateFormat("dd MMM", Locale.getDefault())
+    return formatter.format(Date(epochMillis))
+}
+
 fun formatTimer(totalSeconds: Int): String {
     val safeSeconds = totalSeconds.coerceAtLeast(0)
     val minutes = safeSeconds / 60

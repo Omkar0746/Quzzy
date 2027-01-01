@@ -171,6 +171,8 @@ import kotlin.math.round
 fun AdminDashboardScreen(
     themeMode: ThemeMode,
     onThemeModeSelected: (ThemeMode) -> Unit,
+    dynamicColorEnabled: Boolean,
+    onDynamicColorChanged: (Boolean) -> Unit,
     onCreateQuizClick: () -> Unit,
     onEditQuizClick: (String) -> Unit,
     onManageQuestionsClick: (String) -> Unit,
@@ -439,9 +441,10 @@ fun AdminDashboardScreen(
                         hasPasswordProvider = authState.hasPasswordProvider,
                         themeMode = themeMode,
                         onThemeModeSelected = onThemeModeSelected,
+                        dynamicColorEnabled = dynamicColorEnabled,
+                        onDynamicColorChanged = onDynamicColorChanged,
                         isUpdatingProfile = isUpdatingProfile,
                         onPickPhotoClick = { showPhotoSourceDialog = true },
-                        onRemovePhotoClick = { onUpdateProfilePhoto(null) },
                         onEditProfileClick = onEditProfileClick,
                         onChangePasswordClick = onChangePasswordClick,
                         onCopyAdminId = { adminId -> copyToClipboard("Admin ID", adminId) },
@@ -554,9 +557,10 @@ private fun AdminProfileTab(
     hasPasswordProvider: Boolean,
     themeMode: ThemeMode,
     onThemeModeSelected: (ThemeMode) -> Unit,
+    dynamicColorEnabled: Boolean,
+    onDynamicColorChanged: (Boolean) -> Unit,
     isUpdatingProfile: Boolean,
     onPickPhotoClick: () -> Unit,
-    onRemovePhotoClick: () -> Unit,
     onEditProfileClick: () -> Unit,
     onChangePasswordClick: () -> Unit,
     onCopyAdminId: (String) -> Unit,
@@ -672,7 +676,9 @@ private fun AdminProfileTab(
 
         AppearanceSettingsCard(
             themeMode = themeMode,
-            onThemeModeSelected = onThemeModeSelected
+            onThemeModeSelected = onThemeModeSelected,
+            dynamicColorEnabled = dynamicColorEnabled,
+            onDynamicColorChanged = onDynamicColorChanged
         )
 
         Card(

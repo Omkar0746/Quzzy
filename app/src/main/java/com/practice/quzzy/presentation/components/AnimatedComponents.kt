@@ -148,8 +148,11 @@ fun AnimatedScoreRing(
     subLabel: String? = null,
     size: Dp = 84.dp,
     strokeWidth: Dp = 8.dp,
-    trackColor: Color = Color.White.copy(alpha = 0.22f),
-    arcColors: List<Color> = listOf(Color(0xFF38BDF8), Color(0xFFFDE047)),
+    trackColor: Color = Color.White.copy(alpha = 0.2f),
+    arcColors: List<Color> = listOf(
+        MaterialTheme.quzzyExtras.ringStart,
+        MaterialTheme.quzzyExtras.ringEnd
+    ),
     textColor: Color = Color.White
 ) {
     var started by remember { mutableStateOf(false) }

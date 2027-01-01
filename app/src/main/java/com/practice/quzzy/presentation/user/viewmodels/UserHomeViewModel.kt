@@ -126,14 +126,17 @@ data class UserHomeUiState(
             return streak
         }
 
-    /** Oldest -> newest percentages for up to the last 5 completed quizzes. */
-    val recentScoreTrend: List<Int>
+    /** Oldest -> newest completed attempts (up to last 5) for the interactive trend chart. */
+    val recentTrendAttempts: List<QuizAttempt>
         get() = attempts
             .filter { it.totalQuestions > 0 }
             .sortedByDescending { it.submittedAt }
             .take(5)
             .reversed()
-            .map { computePercentage(it.score, it.totalQuestions) }
+
+    /** Oldest -> newest percentages for up to the last 5 completed quizzes. */
+    val recentScoreTrend: List<Int>
+        get() = recentTrendAttempts.map { computePercentage(it.score, it.totalQuestions) }
 
     val recentAttempts: List<QuizAttempt>
         get() = attempts.sortedByDescending { it.submittedAt }.take(3)
@@ -148,35 +151,35 @@ data class UserHomeUiState(
             return listOf(
                 LearnerBadge(
                     id = "first",
-                    title = "First Step",
+                    title = "First Quiz",
                     subtitle = "Complete 1 quiz",
                     unlocked = total >= 1,
                     progressLabel = "${total.coerceAtMost(1)}/1"
                 ),
                 LearnerBadge(
                     id = "high",
-                    title = "High Flyer",
+                    title = "High Score",
                     subtitle = "Score 80% or higher",
                     unlocked = highCount >= 1,
                     progressLabel = if (highCount >= 1) "Done" else "$best/80%"
                 ),
                 LearnerBadge(
                     id = "perfect",
-                    title = "Perfectionist",
-                    subtitle = "Score a full 100%",
+                    title = "Perfect",
+                    subtitle = "Score 100%",
                     unlocked = perfectCount >= 1,
                     progressLabel = if (perfectCount >= 1) "×$perfectCount" else "$best/100%"
                 ),
                 LearnerBadge(
                     id = "streak",
-                    title = "On Fire",
+                    title = "Consistent",
                     subtitle = "Pass 2 in a row",
                     unlocked = streak >= 2,
                     progressLabel = "${streak.coerceAtMost(2)}/2"
                 ),
                 LearnerBadge(
                     id = "club5",
-                    title = "Quiz Explorer",
+                    title = "5 Completed",
                     subtitle = "Finish 5 quizzes",
                     unlocked = total >= 5,
                     progressLabel = "${total.coerceAtMost(5)}/5"

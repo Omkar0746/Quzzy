@@ -56,7 +56,6 @@ import com.practice.quzzy.core.firebase.GoogleSignInOutcome
 import com.practice.quzzy.domain.model.UserRole
 import com.practice.quzzy.presentation.auth.viewmodels.AuthViewModel
 import com.practice.quzzy.presentation.components.QuzzyLogo
-import com.practice.quzzy.presentation.components.ThemeToggleIconButton
 import com.practice.quzzy.presentation.components.quzzyTextFieldColors
 import kotlinx.coroutines.launch
 

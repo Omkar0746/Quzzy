@@ -718,7 +718,7 @@ private fun QuizResultScreen(
                             Icon(
                                 imageVector = Icons.Default.EmojiEvents,
                                 contentDescription = null,
-                                tint = Color(0xFFFDE047),
+                                tint = MaterialTheme.quzzyExtras.ringEnd,
                                 modifier = Modifier.size(36.dp)
                             )
                             Spacer(modifier = Modifier.height(6.dp))
